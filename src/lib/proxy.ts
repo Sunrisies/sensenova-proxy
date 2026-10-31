@@ -80,8 +80,13 @@ export async function proxyRequest(
         model: typeof parsedBody.model === 'string' ? parsedBody.model : undefined,
         stream: parsedBody.stream === true,
       };
-      if (requestInfo.stream && parsedBody.stream_options === undefined) {
-        upstreamBody = Buffer.from(JSON.stringify({ ...parsedBody, stream_options: { include_usage: true } }));
+      if (requestInfo.stream) {
+        // 无论客户端是否传 stream_options, 都强制 include_usage: true。
+        // 否则商汤不返回 usage, 代理会 fallback 到估算值, 导致日志 token 与实际不符。
+        const streamOptions = parsedBody.stream_options && typeof parsedBody.stream_options === 'object'
+          ? { ...(parsedBody.stream_options as Record<string, unknown>), include_usage: true }
+          : { include_usage: true };
+        upstreamBody = Buffer.from(JSON.stringify({ ...parsedBody, stream_options: streamOptions }));
         headers.delete('content-length');
       }
     } catch {

@@ -32,12 +32,16 @@ fi
 
 SSH_OPTIONS=(
   -p "$DEPLOY_SSH_PORT"
+  -o BatchMode=yes
+  -o StrictHostKeyChecking=accept-new
   -o ConnectTimeout=15
   -o ServerAliveInterval=10
   -o ServerAliveCountMax=3
 )
 SCP_OPTIONS=(
   -P "$DEPLOY_SSH_PORT"
+  -o BatchMode=yes
+  -o StrictHostKeyChecking=accept-new
   -o ConnectTimeout=15
   -o ServerAliveInterval=10
   -o ServerAliveCountMax=3
@@ -50,23 +54,41 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[1/6] Checking SSH access and server prerequisites at $REMOTE:$DEPLOY_SSH_PORT..."
+echo "[1/7] Checking SSH access and server prerequisites at $REMOTE:$DEPLOY_SSH_PORT..."
 ssh "${SSH_OPTIONS[@]}" "$REMOTE" "command -v docker >/dev/null && test -f '$DEPLOY_PATH/.env'"
 
-echo '[2/6] Building image...'
-docker build -t "$IMAGE_NAME:$IMAGE_TAG" -t "$IMAGE_NAME:latest" "$ROOT_DIR"
+# --- 同步 SENSENOVA_ACCOUNTS_JSON 到服务器 .env ---
+# 账号必须在服务器上, 容器内的自动续期脚本才能登录 4 个商汤账号。
+# 只更新这一个变量, 不改动服务器 .env 的其他行(如 MYSQL_PASSWORD/ADMIN_PASSWORD_HASH)。
+LOCAL_ACCOUNTS_LINE="$(grep -E '^SENSENOVA_ACCOUNTS_JSON=' "$ROOT_DIR/.env" | head -n 1 || true)"
+if [[ -z "$LOCAL_ACCOUNTS_LINE" ]]; then
+  printf '[2/7] Warning: local .env has no SENSENOVA_ACCOUNTS_JSON; skipping sync. The refresh script will fail if the server .env also lacks it.\n' >&2
+else
+  ACCOUNTS_VALUE="${LOCAL_ACCOUNTS_LINE#SENSENOVA_ACCOUNTS_JSON=}"
+  ACCOUNTS_VALUE="${ACCOUNTS_VALUE%$'\r'}"
+  echo '[2/7] Syncing SENSENOVA_ACCOUNTS_JSON to server .env...'
+  # 删除服务器已有旧行(无匹配则原样保留), 再把本地值追加到文件末尾。
+  # 值经 stdin 传输, 不进入 SSH 命令行, 避免出现在远程 ps 输出中。
+  ssh "${SSH_OPTIONS[@]}" "$REMOTE" "grep -vE '^SENSENOVA_ACCOUNTS_JSON=' '$DEPLOY_PATH/.env' > '$DEPLOY_PATH/.env.tmp' && mv '$DEPLOY_PATH/.env.tmp' '$DEPLOY_PATH/.env'" || true
+  { printf 'SENSENOVA_ACCOUNTS_JSON='; printf '%s' "$ACCOUNTS_VALUE"; printf '\n'; } | ssh "${SSH_OPTIONS[@]}" "$REMOTE" "cat >> '$DEPLOY_PATH/.env'"
+  echo '[2/7] Sync done.'
+fi
 
-echo '[3/6] Exporting image...'
+echo '[3/7] Building image...'
+GIT_COMMIT="$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+docker build --build-arg APP_VERSION="$IMAGE_TAG" --build-arg GIT_COMMIT="$GIT_COMMIT" -t "$IMAGE_NAME:$IMAGE_TAG" -t "$IMAGE_NAME:latest" "$ROOT_DIR"
+
+echo '[4/7] Exporting image...'
 docker save "$IMAGE_NAME:$IMAGE_TAG" | gzip -9 > "$ARCHIVE"
 
-echo '[4/6] Uploading image...'
+echo '[5/7] Uploading image...'
 ssh "${SSH_OPTIONS[@]}" "$REMOTE" "mkdir -p '$DEPLOY_PATH'"
 scp "${SCP_OPTIONS[@]}" "$ARCHIVE" "$REMOTE:$DEPLOY_PATH/"
 
-echo '[5/6] Loading image and recreating container...'
+echo '[6/7] Loading image and recreating container...'
 ssh "${SSH_OPTIONS[@]}" "$REMOTE" "docker load -i '$REMOTE_ARCHIVE' && docker rm -f sensenova-proxy www_sensenova-proxy_1 >/dev/null 2>&1 || true; docker run -d --name sensenova-proxy --restart unless-stopped --network webnet --env-file '$DEPLOY_PATH/.env' -p 127.0.0.1:3001:3001 '$IMAGE_NAME:$IMAGE_TAG'; rm -f '$REMOTE_ARCHIVE'"
 
-echo '[6/6] Verifying container health...'
+echo '[7/7] Verifying container health...'
 ssh "${SSH_OPTIONS[@]}" "$REMOTE" 'for i in $(seq 1 20); do status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 5 http://127.0.0.1:3001/api/status || true); if [ "$status" = "200" ] || [ "$status" = "401" ]; then exit 0; fi; sleep 2; done; docker ps -a --filter name=sensenova-proxy; docker logs --tail=100 sensenova-proxy; exit 1'
 
 echo "Deployment complete: $IMAGE_NAME:$IMAGE_TAG"

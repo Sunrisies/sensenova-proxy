@@ -13,6 +13,8 @@ import {
   HeartPulse,
 } from "lucide-react";
 
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || 'dev';
+
 const NAV_ITEMS = [
   { href: "/", label: "仪表盘", icon: LayoutDashboard, section: "概览" },
   { href: "/stats", label: "用量统计", icon: ChartColumnBig, section: "概览" },
@@ -106,7 +108,7 @@ export function AdminNav({ children }: { children: React.ReactNode }) {
             <KpiBox label="异常" value={status?.unhealthy} tone={status?.unhealthy ? "rose" : "emerald"} />
           </div>
           <div className="mt-2 px-0.5 text-right">
-            <span className="font-mono text-[10px] text-slate-400">v1.0.0</span>
+            <span className="font-mono text-[10px] text-slate-400">v{APP_VERSION}</span>
           </div>
         </div>
       </aside>
