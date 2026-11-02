@@ -144,7 +144,6 @@ export default function TestPage() {
     ]);
     setTesting(true);
     let partialContent = "";
-    console.log(selectedModel,'selectedModel')
     try {
       const res = await fetch(`/api/endpoints/${selectedEndpoint}/test`, {
         method: "POST",

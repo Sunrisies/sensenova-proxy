@@ -5,8 +5,17 @@ import { acquireConcurrency, hashProxyKey } from './proxy-access';
 import { getEndpointPlanModelIds } from './quota';
 
 const REQUEST_TIMEOUT = Number(process.env.PROXY_REQUEST_TIMEOUT_MS || 120000);
+const STREAM_IDLE_TIMEOUT = Number(process.env.PROXY_STREAM_IDLE_TIMEOUT_MS || 120000);
 function debugLog(msg: string) {
   console.log(`[${new Date().toISOString()}] ${msg}`);
+}
+async function safeAddRequestAttempt(attempt: Parameters<typeof addRequestAttempt>[0]): Promise<string | undefined> {
+  try {
+    return await addRequestAttempt(attempt);
+  } catch (e) {
+    debugLog(`[PROXY] addRequestAttempt failed: ${e instanceof Error ? e.message : String(e)}`);
+    return undefined;
+  }
 }
 
 type LogListener = (log: unknown) => void;
@@ -228,13 +237,13 @@ export async function proxyRequest(
           await markRateLimited(endpoint.id);
         }
         lastError = `HTTP ${response.status}: ${errorText}`;
-        await addRequestAttempt({ request_id: requestId, endpoint_id: endpoint.id, endpoint_name: endpoint.name, method, path, status: response.status, duration: Date.now() - startTime, success: false, error: lastError, model: requestInfo.model });
+        await safeAddRequestAttempt({ request_id: requestId, endpoint_id: endpoint.id, endpoint_name: endpoint.name, method, path, status: response.status, duration: Date.now() - startTime, success: false, error: lastError, model: requestInfo.model });
         debugLog(`[PROXY] retryable status=${response.status}; switching endpoint`);
         switched = true;
         continue;
       }
 
-      const attemptId = await addRequestAttempt({ request_id: requestId, endpoint_id: endpoint.id, endpoint_name: endpoint.name, method, path, status: response.status, duration: Date.now() - startTime, success: response.status < 400, model: requestInfo.model });
+      const attemptId = await safeAddRequestAttempt({ request_id: requestId, endpoint_id: endpoint.id, endpoint_name: endpoint.name, method, path, status: response.status, duration: Date.now() - startTime, success: response.status < 400, model: requestInfo.model });
 
       const duration = Date.now() - startTime;
       await markHealthy(endpoint.id);
@@ -275,6 +284,19 @@ export async function proxyRequest(
         let finalized = false;
         let downstreamCancelled = false;
         let controllerClosed = false;
+        let streamIdleTimer: ReturnType<typeof setTimeout> | undefined;
+        function clearStreamIdle() {
+          if (streamIdleTimer) { clearTimeout(streamIdleTimer); streamIdleTimer = undefined; }
+        }
+        function armStreamIdle() {
+          clearStreamIdle();
+          streamIdleTimer = setTimeout(() => {
+            debugLog('[PROXY] stream idle timeout, aborting upstream');
+            try { controller.abort(); } catch { }
+            // 空闲超时=上游卡住, 立即 finalize 释放并发槽并摘除端点(不依赖后续 pull, 避免槽位泄漏)
+            void finalize(`SSE stream idle timeout after ${STREAM_IDLE_TIMEOUT}ms`, 504, true);
+          }, STREAM_IDLE_TIMEOUT);
+        }
 
         function parseSseLine(line: string) {
           if (!line.startsWith('data:')) return;
@@ -298,9 +320,10 @@ export async function proxyRequest(
           }
         }
 
-        async function finalize(error?: string, status = error ? 502 : baseLog.status) {
+        async function finalize(error?: string, status = error ? 502 : baseLog.status, failEndpoint = false) {
           if (finalized) return;
           finalized = true;
+          clearStreamIdle();
           releaseConcurrency?.();
           const usage = usageWithFallback({
             prompt_tokens: promptTokens,
@@ -325,16 +348,26 @@ export async function proxyRequest(
             debugLog(`[PROXY] addLog failed: ${logError instanceof Error ? logError.message : String(logError)}`);
           }
           emitLog({ ...completed, created_at: Math.floor(Date.now() / 1000) });
-          if (error) {
+          if (error && attemptId) {
             try {
               await updateRequestAttempt(attemptId, { status, success: false, error, duration: completed.duration });
             } catch (attemptError) {
               debugLog(`[PROXY] updateRequestAttempt failed: ${attemptError instanceof Error ? attemptError.message : String(attemptError)}`);
             }
           }
+          // 流式上游故障(读错误/空闲超时)时摘除端点触发故障转移; 客户端断开(false)不摘除
+          if (failEndpoint) {
+            try {
+              await markUnhealthy(endpoint.id);
+              debugLog(`[PROXY] endpoint ${endpoint.name} marked unhealthy (stream failure)`);
+            } catch (unhealthyError) {
+              debugLog(`[PROXY] markUnhealthy failed: ${unhealthyError instanceof Error ? unhealthyError.message : String(unhealthyError)}`);
+            }
+          }
         }
 
         const reader = response.body.getReader();
+        armStreamIdle();
         const stream = new ReadableStream<Uint8Array>({
           async pull(controller) {
             try {
@@ -343,7 +376,7 @@ export async function proxyRequest(
                 const finalText = decoder.decode();
                 buffer += finalText;
                 for (const line of buffer.split('\n')) parseSseLine(line);
-                await finalize(downstreamCancelled ? 'SSE stream cancelled: client disconnected' : undefined, downstreamCancelled ? 499 : baseLog.status);
+                await finalize(downstreamCancelled ? 'SSE stream cancelled: client disconnected' : undefined, downstreamCancelled ? 499 : baseLog.status, false);
                 if (!controllerClosed) {
                   controllerClosed = true;
                   controller.close();
@@ -357,12 +390,13 @@ export async function proxyRequest(
               buffer = lines.pop() ?? '';
               for (const line of lines) parseSseLine(line);
               if (!downstreamCancelled && !controllerClosed) controller.enqueue(value);
+              armStreamIdle();
             } catch (error) {
               if (downstreamCancelled) {
-                await finalize('SSE stream cancelled: client disconnected', 499);
+                await finalize('SSE stream cancelled: client disconnected', 499, false);
                 return;
               }
-              await finalize(`SSE stream failed: ${error instanceof Error ? error.message : String(error)}`);
+              await finalize(`SSE stream failed: ${error instanceof Error ? error.message : String(error)}`, 502, true);
               if (!controllerClosed) {
                 controllerClosed = true;
                 controller.error(error);
@@ -371,22 +405,8 @@ export async function proxyRequest(
           },
           async cancel(reason) {
             downstreamCancelled = true;
-            try {
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                const text = decoder.decode(value, { stream: true });
-                buffer += text;
-                const lines = buffer.split('\n');
-                buffer = lines.pop() ?? '';
-                for (const line of lines) parseSseLine(line);
-              }
-              buffer += decoder.decode();
-              for (const line of buffer.split('\n')) parseSseLine(line);
-              await finalize(`SSE stream cancelled: ${String(reason ?? 'client disconnected')}`, 499);
-            } catch {
-              await finalize(`SSE stream cancelled: client disconnected`, 499);
-            }
+            try { controller.abort(); } catch { }
+            await finalize(`SSE stream cancelled: ${String(reason ?? 'client disconnected')}`, 499, false);
           },
         });
 
@@ -423,7 +443,7 @@ export async function proxyRequest(
       debugLog(`[PROXY] error: ${errorMessage}`);
       switchChain.push(`${endpoint.name} (network error)`);
       await markUnhealthy(endpoint.id);
-      await addRequestAttempt({ request_id: requestId, endpoint_id: endpoint.id, endpoint_name: endpoint.name, method, path, status: 0, duration: Date.now() - startTime, success: false, error: errorMessage, model: requestInfo.model });
+      await safeAddRequestAttempt({ request_id: requestId, endpoint_id: endpoint.id, endpoint_name: endpoint.name, method, path, status: 0, duration: Date.now() - startTime, success: false, error: errorMessage, model: requestInfo.model });
       lastError = errorMessage;
       switched = true;
       continue;

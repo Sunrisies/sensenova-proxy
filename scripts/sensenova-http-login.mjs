@@ -102,7 +102,11 @@ export async function login(account) {
 }
 
 // ---- 复刻 src/lib/crypto.ts: AES-256-GCM 加密存储 ----
-const encKey = crypto.createHash('sha256').update(process.env.TOKEN_ENCRYPTION_KEY).digest();
+const tokenEncKey = process.env.TOKEN_ENCRYPTION_KEY;
+if (!tokenEncKey || tokenEncKey.length < 16) {
+  throw new Error('TOKEN_ENCRYPTION_KEY 未设置或少于 16 字符, 无法加密积分池凭据');
+}
+const encKey = crypto.createHash('sha256').update(tokenEncKey).digest();
 function encryptSecret(value) {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', encKey, iv);

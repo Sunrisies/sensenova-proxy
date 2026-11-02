@@ -5,6 +5,81 @@ import { encryptSecret, decryptSecret } from './crypto';
 let pool: mysql.Pool | null = null;
 let initPromise: Promise<void> | null = null;
 
+const LOG_RETENTION_DAYS = Number(process.env.LOG_RETENTION_DAYS || 30);
+const LOG_CLEANUP_INTERVAL_MS = Number(process.env.LOG_CLEANUP_INTERVAL_MS || 6 * 60 * 60 * 1000);
+
+async function cleanupOldLogs(): Promise<void> {
+  if (!pool) return;
+  try {
+    // 先把已完成的自然日聚合进 usage_daily, 再清理原始日志, 保证历史统计不丢
+    await rollupUsage();
+    const cutoff = Math.floor(Date.now() / 1000) - LOG_RETENTION_DAYS * 86400;
+    const [logs] = await pool.query('DELETE FROM request_logs WHERE created_at < ?', [cutoff]);
+    const [attempts] = await pool.query('DELETE FROM request_attempts WHERE created_at < ?', [cutoff]);
+    const [logins] = await pool.query('DELETE FROM login_attempts WHERE updated_at < ?', [cutoff]);
+    const affected = Number((logs as mysql.ResultSetHeader).affectedRows) + Number((attempts as mysql.ResultSetHeader).affectedRows) + Number((logins as mysql.ResultSetHeader).affectedRows);
+    if (affected > 0) console.log(`[DB] retention cleanup: removed ${affected} old rows (cutoff ${cutoff})`);
+  } catch (e) {
+    console.warn('[DB] retention cleanup failed:', e);
+  }
+}
+
+// --- 按日用量聚合 (供"全部历史"统计, 永不清理) ---
+function tzOffsetSec(): number { return -new Date().getTimezoneOffset() * 60; }
+function localDayOf(ts: number): number { return Math.floor((ts + tzOffsetSec()) / 86400); }
+function localDayStartUtc(day: number): number { return day * 86400 - tzOffsetSec(); }
+
+async function getMeta(key: string): Promise<string | null> {
+  const [rows] = await poolQuery('SELECT meta_value FROM app_meta WHERE meta_key = ?', [key]);
+  return (rows[0]?.meta_value as string | undefined) ?? null;
+}
+async function setMeta(key: string, value: string): Promise<void> {
+  const db = await getDb();
+  await db.query(
+    'INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)',
+    [key, value, Math.floor(Date.now() / 1000)]
+  );
+}
+
+async function rollupUsage(): Promise<void> {
+  if (!pool) return;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const today = localDayOf(nowSec);
+  const tz = tzOffsetSec();
+  const rawLast = await getMeta('usage_rollup_day');
+  let lastDay: number;
+  if (rawLast) {
+    lastDay = Number(rawLast);
+    if (!Number.isFinite(lastDay) || lastDay < 0) lastDay = 0;
+  } else {
+    // 首次运行: 从 request_logs 最早数据那天开始聚合, 避免从 1970 空转到今天
+    const [minRows] = await pool.query('SELECT MIN(created_at) AS m FROM request_logs');
+    const minTs = (minRows as Record<string, unknown>[])[0]?.m;
+    lastDay = (minTs ? localDayOf(Number(minTs)) : today - 1) - 1;
+  }
+  let rolled = 0;
+  for (let day = lastDay + 1; day < today; day++) {
+    const dayStart = day * 86400 - tz;
+    const dayEnd = dayStart + 86400;
+    // 先删后插: 幂等替换该日聚合, 兼容所有 MySQL/MariaDB 版本, 不依赖 VALUES()
+    await pool.query('DELETE FROM usage_daily WHERE day = ?', [day]);
+    await pool.query(`
+      INSERT INTO usage_daily (id, day, endpoint_id, model, requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens)
+      SELECT UUID(), ?, endpoint_id, COALESCE(NULLIF(model, ''), '未知模型'),
+        COUNT(*),
+        SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END),
+        SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END),
+        SUM(prompt_tokens), SUM(cached_tokens), SUM(completion_tokens), SUM(total_tokens)
+      FROM request_logs
+      WHERE is_test = 0 AND created_at >= ? AND created_at < ?
+      GROUP BY endpoint_id, COALESCE(NULLIF(model, ''), '未知模型')
+    `, [day, dayStart, dayEnd]);
+    rolled++;
+  }
+  if (today - 1 > lastDay) await setMeta('usage_rollup_day', String(today - 1));
+  if (rolled > 0) console.log(`[DB] usage rollup: aggregated ${rolled} day(s)`);
+}
+
 function getPoolOptions(): mysql.PoolOptions {
   const options: mysql.PoolOptions = {
     host: process.env.MYSQL_HOST || '127.0.0.1',
@@ -13,8 +88,12 @@ function getPoolOptions(): mysql.PoolOptions {
     password: process.env.MYSQL_PASSWORD || '',
     database: process.env.MYSQL_DATABASE || 'sensenova_proxy',
     waitForConnections: true,
-    connectionLimit: 10,
-    queueLimit: 0,
+    connectionLimit: Number(process.env.MYSQL_POOL_SIZE || 10),
+    queueLimit: Number(process.env.MYSQL_QUEUE_LIMIT || 100),
+    maxIdle: Math.min(Number(process.env.MYSQL_MAX_IDLE || 10), Number(process.env.MYSQL_POOL_SIZE || 10)),
+    idleTimeout: Number(process.env.MYSQL_IDLE_TIMEOUT_MS || 60000),
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 0,
     charset: 'utf8mb4',
   };
   if (process.env.MYSQL_SSL === 'true') {
@@ -26,7 +105,11 @@ function getPoolOptions(): mysql.PoolOptions {
 async function getPool(): Promise<mysql.Pool> {
   if (pool) return pool;
   if (!initPromise) {
-    initPromise = initializePool();
+    initPromise = initializePool().catch((err) => {
+      initPromise = null;
+      pool = null;
+      throw err;
+    });
   }
   await initPromise;
   return pool!;
@@ -194,6 +277,35 @@ async function initializePool(): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  // 按日用量聚合表: 永不清理, 供"全部历史"统计使用, 与 30 天原始日志解耦
+  await p.query(`
+    CREATE TABLE IF NOT EXISTS usage_daily (
+      id VARCHAR(36) PRIMARY KEY,
+      day INT NOT NULL,
+      endpoint_id VARCHAR(36) NOT NULL,
+      model VARCHAR(255) NOT NULL DEFAULT '',
+      requests INT NOT NULL DEFAULT 0,
+      successful_requests INT NOT NULL DEFAULT 0,
+      failed_requests INT NOT NULL DEFAULT 0,
+      prompt_tokens BIGINT,
+      cached_tokens BIGINT,
+      completion_tokens BIGINT,
+      total_tokens BIGINT,
+      UNIQUE KEY uk_usage_day_ep_model (day, endpoint_id, model),
+      KEY idx_usage_day (day),
+      KEY idx_usage_model (model)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // 轻量 key/value 表: 记录 usage rollup 进度
+  await p.query(`
+    CREATE TABLE IF NOT EXISTS app_meta (
+      meta_key VARCHAR(100) PRIMARY KEY,
+      meta_value VARCHAR(255) NOT NULL,
+      updated_at INT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
   await addColumnSafe(p, "ALTER TABLE endpoints ADD COLUMN endpoint_group VARCHAR(100) NOT NULL DEFAULT 'default' AFTER weight");
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN cached_tokens INT NULL AFTER total_tokens');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN reasoning_tokens INT NULL AFTER cached_tokens');
@@ -208,6 +320,10 @@ async function initializePool(): Promise<void> {
   await createIndexSafe(p, 'CREATE INDEX idx_endpoints_priority ON endpoints(priority ASC, weight DESC)');
   await createIndexSafe(p, 'CREATE INDEX idx_request_logs_request_id ON request_logs(request_id)');
   await createIndexSafe(p, 'CREATE INDEX idx_request_attempts_request_id ON request_attempts(request_id)');
+
+  const cleanupTimer = setInterval(() => { void cleanupOldLogs(); }, LOG_CLEANUP_INTERVAL_MS);
+  cleanupTimer.unref?.();
+  setTimeout(() => { void cleanupOldLogs(); }, 60_000).unref?.();
 }
 
 export interface Endpoint {
@@ -453,6 +569,16 @@ function normalizeEndpoint(row: Record<string, unknown>): Endpoint {
     console_access_expires_at: row.console_access_expires_at ? Number(row.console_access_expires_at) : undefined,
     console_refresh_token: row.console_refresh_token ? String(row.console_refresh_token) : undefined,
   };
+}
+
+export async function pingDatabase(): Promise<boolean> {
+  try {
+    const db = await getDb();
+    await db.query('SELECT 1');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function getAllEndpoints(): Promise<Endpoint[]> {
@@ -780,47 +906,124 @@ export interface UsageStats {
 
 export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<UsageStats> {
   const db = await getDb();
-  const conditions = ['is_test = 0'];
-  const values: unknown[] = [];
-  if (filters.since !== undefined) { conditions.push('created_at >= ?'); values.push(filters.since); }
-  if (filters.endpointId) { conditions.push('endpoint_id = ?'); values.push(filters.endpointId); }
+
+  // request_logs 条件(非"全部历史"直接用原始表; "全部历史"仅取今日未聚合部分)
+  const rlConditions = ['is_test = 0'];
+  const rlValues: unknown[] = [];
+  if (filters.since !== undefined) { rlConditions.push('created_at >= ?'); rlValues.push(filters.since); }
+  if (filters.endpointId) { rlConditions.push('endpoint_id = ?'); rlValues.push(filters.endpointId); }
   if (filters.model) {
-    if (filters.model === '未知模型') conditions.push("(model IS NULL OR model = '')");
-    else { conditions.push('model = ?'); values.push(filters.model); }
+    if (filters.model === '未知模型') rlConditions.push("(model IS NULL OR model = '')");
+    else { rlConditions.push('model = ?'); rlValues.push(filters.model); }
   }
-  const where = conditions.join(' AND ');
+  const rlWhere = rlConditions.join(' AND ');
 
-  const [summaryRows] = await db.query(`
-    SELECT COUNT(*) AS total_requests,
-      SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS successful_requests,
-      SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END) AS failed_requests,
-      SUM(prompt_tokens) AS prompt_tokens,
-      SUM(cached_tokens) AS cached_tokens,
-      SUM(completion_tokens) AS completion_tokens,
-      SUM(total_tokens) AS total_tokens
-    FROM request_logs WHERE ${where}
-  `, values);
+  // usage_daily 条件(按日聚合表, model 已归一化为 '未知模型')
+  const udConditions: string[] = [];
+  const udValues: unknown[] = [];
+  if (filters.endpointId) { udConditions.push('endpoint_id = ?'); udValues.push(filters.endpointId); }
+  if (filters.model) {
+    if (filters.model === '未知模型') udConditions.push("model = '未知模型'");
+    else { udConditions.push('model = ?'); udValues.push(filters.model); }
+  }
+  const udWhere = udConditions.length ? `WHERE ${udConditions.join(' AND ')}` : '';
 
-  const summaryRow = (summaryRows as Record<string, unknown>[])[0];
-  const summary: Record<string, number | null> = {};
-  for (const key of Object.keys(summaryRow)) {
-    summary[key] = summaryRow[key] !== null ? Number(summaryRow[key]) : null;
+  let summary: Record<string, number | null> = {};
+  let byModelRows: Record<string, unknown>[] = [];
+
+  if (filters.since === undefined) {
+    // 全部历史: 已完成的自然日来自 usage_daily(永不清理), 今日来自 request_logs
+    const today = localDayOf(Math.floor(Date.now() / 1000));
+    const todayStart = localDayStartUtc(today);
+    const todayConditions = [...rlConditions, 'created_at >= ?'];
+    const todayValues = [...rlValues, todayStart];
+    const todayWhere = todayConditions.join(' AND ');
+
+    const [summaryRows] = await db.query(`
+      SELECT
+        COALESCE(SUM(requests), 0) AS total_requests,
+        COALESCE(SUM(successful_requests), 0) AS successful_requests,
+        COALESCE(SUM(failed_requests), 0) AS failed_requests,
+        SUM(prompt_tokens) AS prompt_tokens,
+        SUM(cached_tokens) AS cached_tokens,
+        SUM(completion_tokens) AS completion_tokens,
+        SUM(total_tokens) AS total_tokens
+      FROM (
+        SELECT requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens
+        FROM usage_daily ${udWhere}
+        UNION ALL
+        SELECT COUNT(*) AS requests,
+          SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS successful_requests,
+          SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END) AS failed_requests,
+          SUM(prompt_tokens) AS prompt_tokens,
+          SUM(cached_tokens) AS cached_tokens,
+          SUM(completion_tokens) AS completion_tokens,
+          SUM(total_tokens) AS total_tokens
+        FROM request_logs WHERE ${todayWhere}
+      ) t
+    `, [...udValues, ...todayValues]);
+    const summaryRow = (summaryRows as Record<string, unknown>[])[0];
+    summary = {};
+    for (const key of Object.keys(summaryRow)) summary[key] = summaryRow[key] !== null ? Number(summaryRow[key]) : null;
+
+    const [modelRows] = await db.query(`
+      SELECT model,
+        SUM(requests) AS requests,
+        SUM(successful_requests) AS successful_requests,
+        SUM(failed_requests) AS failed_requests,
+        SUM(prompt_tokens) AS prompt_tokens,
+        SUM(cached_tokens) AS cached_tokens,
+        SUM(completion_tokens) AS completion_tokens,
+        SUM(total_tokens) AS total_tokens
+      FROM (
+        SELECT model, requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens
+        FROM usage_daily ${udWhere}
+        UNION ALL
+        SELECT COALESCE(NULLIF(model, ''), '未知模型') AS model,
+          COUNT(*) AS requests,
+          SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS successful_requests,
+          SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END) AS failed_requests,
+          SUM(prompt_tokens) AS prompt_tokens,
+          SUM(cached_tokens) AS cached_tokens,
+          SUM(completion_tokens) AS completion_tokens,
+          SUM(total_tokens) AS total_tokens
+        FROM request_logs WHERE ${todayWhere}
+        GROUP BY COALESCE(NULLIF(model, ''), '未知模型')
+      ) t
+      GROUP BY model ORDER BY requests DESC
+    `, [...udValues, ...todayValues]);
+    byModelRows = modelRows as Record<string, unknown>[];
+  } else {
+    const [summaryRows] = await db.query(`
+      SELECT COUNT(*) AS total_requests,
+        SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS successful_requests,
+        SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END) AS failed_requests,
+        SUM(prompt_tokens) AS prompt_tokens,
+        SUM(cached_tokens) AS cached_tokens,
+        SUM(completion_tokens) AS completion_tokens,
+        SUM(total_tokens) AS total_tokens
+      FROM request_logs WHERE ${rlWhere}
+    `, rlValues);
+    const summaryRow = (summaryRows as Record<string, unknown>[])[0];
+    summary = {};
+    for (const key of Object.keys(summaryRow)) summary[key] = summaryRow[key] !== null ? Number(summaryRow[key]) : null;
+
+    const [modelRows] = await db.query(`
+      SELECT COALESCE(NULLIF(model, ''), '未知模型') AS model,
+        COUNT(*) AS requests,
+        SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS successful_requests,
+        SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END) AS failed_requests,
+        SUM(prompt_tokens) AS prompt_tokens,
+        SUM(cached_tokens) AS cached_tokens,
+        SUM(completion_tokens) AS completion_tokens,
+        SUM(total_tokens) AS total_tokens
+      FROM request_logs WHERE ${rlWhere}
+      GROUP BY COALESCE(NULLIF(model, ''), '未知模型') ORDER BY requests DESC
+    `, rlValues);
+    byModelRows = modelRows as Record<string, unknown>[];
   }
 
-  const [modelRows] = await db.query(`
-    SELECT COALESCE(NULLIF(model, ''), '未知模型') AS model,
-      COUNT(*) AS requests,
-      SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS successful_requests,
-      SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END) AS failed_requests,
-      SUM(prompt_tokens) AS prompt_tokens,
-      SUM(cached_tokens) AS cached_tokens,
-      SUM(completion_tokens) AS completion_tokens,
-      SUM(total_tokens) AS total_tokens
-    FROM request_logs WHERE ${where}
-    GROUP BY COALESCE(NULLIF(model, ''), '未知模型') ORDER BY requests DESC
-  `, values);
-
-  const by_model = (modelRows as Record<string, unknown>[]).map(row => ({
+  const by_model = byModelRows.map(row => ({
     model: String(row.model),
     requests: Number(row.requests),
     successful_requests: Number(row.successful_requests),
@@ -844,9 +1047,13 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
 }
 
 export async function getLoggedModels(): Promise<string[]> {
-  const [rows] = await poolQuery(
-    "SELECT DISTINCT COALESCE(NULLIF(model, ''), '未知模型') AS model FROM request_logs WHERE is_test = 0 ORDER BY model"
-  );
+  const [rows] = await poolQuery(`
+    SELECT model FROM (
+      SELECT COALESCE(NULLIF(model, ''), '未知模型') AS model FROM usage_daily
+      UNION
+      SELECT COALESCE(NULLIF(model, ''), '未知模型') AS model FROM request_logs WHERE is_test = 0
+    ) t ORDER BY model
+  `);
   return (rows as { model: string }[]).map(row => row.model);
 }
 

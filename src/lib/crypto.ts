@@ -4,7 +4,8 @@ const PREFIX = 'v1';
 
 function getKey(): Buffer {
   const secret = process.env.TOKEN_ENCRYPTION_KEY;
-  if (!secret) throw new Error('TOKEN_ENCRYPTION_KEY is required for quota authorization');
+  if (!secret || !secret.trim()) throw new Error('TOKEN_ENCRYPTION_KEY is required for quota authorization');
+  if (secret.length < 16) throw new Error('TOKEN_ENCRYPTION_KEY must be at least 16 characters');
   return crypto.createHash('sha256').update(secret).digest();
 }
 

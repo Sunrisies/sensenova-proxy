@@ -18,9 +18,8 @@
 | 层 | 技术 |
 |---|------|
 | 框架 | Next.js 16 (App Router), React 19 |
-| 数据库 | SQLite (better-sqlite3) |
-| UI | Tailwind CSS 4, shadcn/ui (base-ui), Lucide Icons, Sonner |
-| 测试 | Vitest 4 |
+| 数据库 | MySQL 8 (mysql2) |
+| UI | Tailwind CSS 4, base-ui, Lucide Icons, Sonner |
 | 部署 | Docker / Docker Compose (Next.js standalone output) |
 
 ## 快速开始
@@ -35,10 +34,11 @@ cp .env.example .env
 |------|------|------|
 | `TOKEN_ENCRYPTION_KEY` | OAuth 凭证加密密钥（SHA-256 派生），丢失后已存凭证不可读 | 是 |
 | `ADMIN_USERNAME` | 后台登录用户名 | 是 |
-| `ADMIN_PASSWORD` | 后台登录密码 | 是 |
+| `ADMIN_PASSWORD_HASH` | 后台登录密码的 scrypt 哈希（`scrypt:盐:哈希` 格式） | 是 |
 | `ADMIN_SESSION_SECRET` | 管理会话 HMAC 签名密钥，建议独立于 `TOKEN_ENCRYPTION_KEY` | 建议 |
 | `PROXY_API_KEYS` | 代理接口 Bearer Token，逗号分隔 | 建议 |
-| `PORT` | 服务端口，默认 `3000` | 否 |
+| `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_DATABASE` / `MYSQL_USER` / `MYSQL_PASSWORD` | MySQL 连接 | 是 |
+| `PORT` | 服务端口，默认 `3001` | 否 |
 
 生成随机密钥：
 
@@ -61,7 +61,7 @@ npm run dev
 docker compose up -d
 ```
 
-数据持久化在 `/app/data`（SQLite 数据库）。
+数据持久化在外部 MySQL 数据库（由 `MYSQL_*` 环境变量连接）。
 
 ## 使用
 
@@ -110,20 +110,7 @@ curl -X POST http://localhost:3000/v1/chat/completions \
 
 ## 测试
 
-```bash
-npm test
-```
-
-Vitest v4，覆盖以下三项修复的验证：
-
-| Suite | 测试数 | 内容 |
-|-------|--------|------|
-| OAuth refresh concurrent lock | 2 | 并发刷新锁、缓存窗口内不重复刷新 |
-| 429 rate limiting cooldown | 5 | 冷却设置、端点排除、冷却恢复、代理故障转移 |
-| SSE last-frame usage capture | 3 | flush 阶段捕获最后一帧 Token usage |
-| SSE client disconnect logging | 2 | 客户端断开/流异常时仍写入最终日志 |
-| Login rate limiting | 3 | 5 次失败锁定 15 分钟、成功登录清零、不同用户独立 |
-| Endpoint test logging with is_test | 3 | 测试请求标记 `is_test=1`、统计自动排除 |
+回归测试（Vitest）已随依赖清理移除，当前无 `npm test` 脚本；核心逻辑以端到端验证与线上探活为准。
 
 ## 项目结构
 
@@ -140,14 +127,13 @@ Vitest v4，覆盖以下三项修复的验证：
 │   ├── lib/
 │   │   ├── auth.ts                    # HMAC 会话 + API Key 验证
 │   │   ├── proxy.ts                   # 代理核心（路由/故障转移/SSE）
-│   │   ├── db.ts                      # SQLite 数据层
+│   │   ├── db.ts                      # MySQL 数据层（request_logs/usage_daily 等）
 │   │   ├── health.ts                  # 健康检查
 │   │   ├── quota.ts                   # 配额管理 / OAuth 刷新
 │   │   └── crypto.ts                  # AES-256-GCM 加解密
-│   └── middleware.ts                  # 路由守卫
-├── tests/
-│   └── fixes.test.ts                  # 修复验证测试
-├── vitest.config.mjs
+│   └── proxy.ts                       # 路由守卫（Edge 中间件）
+├── scripts/
+│   └── sensenova-http-login.mjs       # 商汤账号纯 HTTP 登录 / token 续期
 ├── Dockerfile
 ├── docker-compose.yml
 └── .env.example

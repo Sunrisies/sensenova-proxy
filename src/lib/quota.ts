@@ -99,7 +99,7 @@ async function getAccessToken(
     try {
       const token = await refreshAccessToken(endpoint);
       return { token, expiresAt: getJwtExpiry(token) };
-    } catch (error) {
+    } catch {
       // 商汤新版 refresh_token 已失效; 只要现有 access_token 未真正过期就降级使用,
       // 避免无谓的 "OAuth refresh failed" 报错; 真正过期才提示重新注入。
       if (expiresAt > now) return { token: current, expiresAt };
@@ -163,15 +163,11 @@ function parseWindow(window?: {
   };
 }
 
-async function requestPoolUsage(
-  accountId: string,
-  token: string,
-): Promise<Response> {
+async function requestPoolUsage(token: string): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const params = new URLSearchParams({ account_id: accountId });
-    const sa = await fetch(
+    return await fetch(
       `https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage`,
       {
         headers: {
@@ -181,8 +177,6 @@ async function requestPoolUsage(
         signal: controller.signal,
       },
     );
-    console.log(sa, "=======================");
-    return sa;
   } finally {
     clearTimeout(timer);
   }
@@ -197,14 +191,10 @@ export async function getEndpointQuota(endpoint: Endpoint) {
     };
   try {
     let { token, expiresAt } = await getAccessToken(endpoint);
-    let response = await requestPoolUsage(
-      endpoint.sensenova_account_id!,
-      token,
-    );
-    console.log(response, "response");
+    let response = await requestPoolUsage(token);
     if (response.status === 401) {
       ({ token, expiresAt } = await getAccessToken(endpoint, true));
-      response = await requestPoolUsage(endpoint.sensenova_account_id!, token);
+      response = await requestPoolUsage(token);
     }
     if (!response.ok)
       throw new Error(`Quota request failed (${response.status})`);

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { isAdminRequest } from '@/lib/auth';
 
-const publicPaths = ['/login', '/api/auth/login', '/api/auth/logout'];
+const publicPaths = ['/login', '/api/auth/login', '/api/auth/logout', '/api/health'];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

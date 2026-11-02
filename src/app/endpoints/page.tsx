@@ -158,7 +158,6 @@ export default function EndpointsPage() {
       let accumulated = "";
 
       try {
-        console.log(panel,'打印数据')
         const res = await fetch(`/api/endpoints/${ep.id}/test`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -438,8 +437,8 @@ export default function EndpointsPage() {
                 <Input type="password" value={authorizationForm.console_access_token} onChange={(e) => setAuthorizationForm({ ...authorizationForm, console_access_token: e.target.value })} placeholder="OAuth access_token" />
               </div>
               <div className="space-y-2">
-                <Label>Console Refresh Token</Label>
-                <Input type="password" value={authorizationForm.console_refresh_token} onChange={(e) => setAuthorizationForm({ ...authorizationForm, console_refresh_token: e.target.value })} placeholder="OAuth refresh_token" />
+                <Label>Console Refresh Token（可选）</Label>
+                <Input type="password" value={authorizationForm.console_refresh_token} onChange={(e) => setAuthorizationForm({ ...authorizationForm, console_refresh_token: e.target.value })} placeholder="新版控制台已不签发，留空即可" />
               </div>
               <div className="flex gap-2">
                 <Button onClick={saveAuthorization} className="flex-1">更新授权</Button>

@@ -4,6 +4,7 @@ const SESSION_TTL_SECONDS = 8 * 60 * 60;
 function sessionSecret(): string {
   const secret = process.env.ADMIN_SESSION_SECRET;
   if (!secret) throw new Error('ADMIN_SESSION_SECRET is required');
+  if (secret.length < 16) throw new Error('ADMIN_SESSION_SECRET must be at least 16 characters');
   return secret;
 }
 
@@ -21,18 +22,21 @@ async function sign(payload: string): Promise<string> {
 export function getAdminCookieName(): string { return SESSION_COOKIE; }
 
 export async function createAdminSession(): Promise<string> {
+  // 每次登录生成唯一随机 nonce, HMAC 覆盖它 -> token 不可预测/不可伪造,
+  // 同秒内多次登录也产生不同 token; 旧格式会话在部署后自动失效(需重新登录)
+  const nonce = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
   const expires = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-  const payload = `admin.${expires}`;
+  const payload = `admin.${nonce}.${expires}`;
   return `${payload}.${await sign(payload)}`;
 }
 
 export async function isValidAdminSession(value: string | undefined): Promise<boolean> {
   try {
     if (!value) return false;
-    const [role, expiresText, signature] = value.split('.');
+    const [role, nonce, expiresText, signature] = value.split('.');
     const expires = Number(expiresText);
-    if (role !== 'admin' || !Number.isInteger(expires) || expires <= Math.floor(Date.now() / 1000) || !signature) return false;
-    const expected = await sign(`${role}.${expires}`);
+    if (role !== 'admin' || !nonce || !Number.isInteger(expires) || expires <= Math.floor(Date.now() / 1000) || !signature) return false;
+    const expected = await sign(`${role}.${nonce}.${expires}`);
     return expected === signature;
   } catch {
     return false;

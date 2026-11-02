@@ -148,7 +148,7 @@ export default function Dashboard() {
   const usageById = new Map(usage.map((item) => [item.id, item]));
 
   return (
-    <div className="flex min-h-[calc(100vh-6.5rem)] flex-col gap-4 pb-6">
+    <div className="flex min-h-[calc(100vh-6.5rem)] flex-col gap-3 pb-4">
       {/* 头部：紧凑单行 */}
       <div className="flex shrink-0 items-center justify-between">
         <div className="flex items-center gap-3">
@@ -172,7 +172,7 @@ export default function Dashboard() {
       {status.endpoints.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 py-16 text-center text-slate-500">暂无端点，请先添加端点</div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-2.5 md:grid-cols-2">
           {status.endpoints.map((endpoint) => {
             const endpointUsage = usageById.get(endpoint.id);
             const pools = endpointUsage?.pools ?? [];
@@ -180,7 +180,7 @@ export default function Dashboard() {
             return (
               <Card key={endpoint.id} className="group overflow-hidden border-slate-200 bg-white py-0 text-slate-900 shadow-sm transition-shadow hover:shadow-md">
                 <div className={endpoint.healthy ? "h-1 w-full bg-gradient-to-r from-emerald-400 via-emerald-500 to-teal-400" : "h-1 w-full bg-gradient-to-r from-rose-400 via-rose-500 to-pink-400"} />
-                <CardContent className="flex flex-col p-3">
+                <CardContent className="flex flex-col p-2.5">
                   {/* 端点头部 */}
                   <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 pb-2">
                     <div className="flex min-w-0 items-center gap-2">
@@ -213,9 +213,9 @@ export default function Dashboard() {
                     {endpointUsage?.authorization === "invalid" && <div className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">{endpointUsage.error ?? "请在端点管理中重新授权"}</div>}
                     {endpointUsage?.authorization === "not_configured" && <div className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-500">请在端点管理中配置该账号的配额授权</div>}
                     {endpointUsage?.authorization === "valid" && (
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         {pools.map((pool) => (
-                          <div key={pool.id} className="rounded-md bg-slate-50 px-2.5 py-1.5 ring-1 ring-slate-100">
+                          <div key={pool.id} className="rounded-md bg-slate-50 px-2.5 py-1 ring-1 ring-slate-100">
                             <div className="mb-1 flex items-center justify-between text-[11px]">
                               <span className="font-medium text-slate-800">{pool.name}</span>
                               <span className="text-slate-400">{pool.pool_type === "dedicated" ? "专属" : "通用"}</span>

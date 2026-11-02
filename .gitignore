@@ -60,6 +60,7 @@ next-env.d.ts
 
 # local deployment target
 /deploy/server.local.env
+/deploy/registry.local.env
 
 # playwright debug artifacts
 .playwright-cli/
