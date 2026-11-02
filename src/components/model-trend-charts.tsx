@@ -29,7 +29,7 @@ function TrendChart({ title, data, models, metric, range, compact }: {
     <div className={compact ? "h-16" : "h-44"}><ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
       <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a3b8" }} tickLine={false} axisLine={false} minTickGap={28} />
       <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} tickLine={false} axisLine={false} allowDecimals={false} width={48} tickFormatter={(v: number) => formatAxisNumber(v)} />
-      <Tooltip formatter={(value) => [Number(value).toLocaleString(), metric === "requests" ? "请求" : "Token"]} labelFormatter={(_, values) => formatBucket(Number(values[0]?.payload?.bucket), range)} />
+      <Tooltip formatter={(value, name) => [`${Number(value).toLocaleString()}${metric === "requests" ? " 次" : " tokens"}`, String(name)]} labelFormatter={(_, values) => formatBucket(Number(values[0]?.payload?.bucket), range)} />
       {models.map((model, index) => <Line key={model} type="monotone" dataKey={model} stroke={COLORS[index]} strokeWidth={2} dot={false} activeDot={{ r: 3 }} />)}
     </LineChart></ResponsiveContainer></div>
     <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500">{models.map((model, index) => <span key={model}><i className="mr-1 inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: COLORS[index] }} />{model}</span>)}</div>
