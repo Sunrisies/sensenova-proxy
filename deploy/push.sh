@@ -105,7 +105,7 @@ if [[ "$USE_REGISTRY" == "1" ]]; then
   printf '%s\n' "$REGISTRY_PASSWORD" | ssh "${SSH_OPTIONS[@]}" "$REMOTE" "docker login '$REGISTRY_URL' -u '$REGISTRY_USER' --password-stdin >/dev/null && docker pull --quiet '$FULL_IMAGE:$IMAGE_TAG'"
 
   echo '[6/7] 服务器重建容器...'
-  ssh "${SSH_OPTIONS[@]}" "$REMOTE" "docker rm -f sensenova-proxy www_sensenova-proxy_1 >/dev/null 2>&1 || true; docker run -d --name sensenova-proxy --restart unless-stopped --network webnet --env-file '$DEPLOY_PATH/.env' -p 127.0.0.1:3001:3001 '$FULL_IMAGE:$IMAGE_TAG' >/dev/null"
+  ssh "${SSH_OPTIONS[@]}" "$REMOTE" "docker rm -f sensenova-proxy www_sensenova-proxy_1 >/dev/null 2>&1 || true; docker run -d --name sensenova-proxy --restart unless-stopped --network webnet --memory 512m --memory-swap 512m --env-file '$DEPLOY_PATH/.env' -p 127.0.0.1:3001:3001 '$FULL_IMAGE:$IMAGE_TAG' >/dev/null"
 else
   # --- 传统 save/scp (registry 未配置时的 fallback) ---
   echo '[4/7] 导出镜像...'
@@ -116,7 +116,7 @@ else
   scp "${SCP_OPTIONS[@]}" "$ARCHIVE" "$REMOTE:$DEPLOY_PATH/"
 
   echo '[6/7] 服务器加载镜像并重建容器...'
-  ssh "${SSH_OPTIONS[@]}" "$REMOTE" "docker load -i '$REMOTE_ARCHIVE' >/dev/null && docker rm -f sensenova-proxy www_sensenova-proxy_1 >/dev/null 2>&1 || true; docker run -d --name sensenova-proxy --restart unless-stopped --network webnet --env-file '$DEPLOY_PATH/.env' -p 127.0.0.1:3001:3001 '$IMAGE_NAME:$IMAGE_TAG' >/dev/null; rm -f '$REMOTE_ARCHIVE'"
+  ssh "${SSH_OPTIONS[@]}" "$REMOTE" "docker load -i '$REMOTE_ARCHIVE' >/dev/null && docker rm -f sensenova-proxy www_sensenova-proxy_1 >/dev/null 2>&1 || true; docker run -d --name sensenova-proxy --restart unless-stopped --network webnet --memory 512m --memory-swap 512m --env-file '$DEPLOY_PATH/.env' -p 127.0.0.1:3001:3001 '$IMAGE_NAME:$IMAGE_TAG' >/dev/null; rm -f '$REMOTE_ARCHIVE'"
 fi
 
 echo '[7/7] 验证容器健康...'
