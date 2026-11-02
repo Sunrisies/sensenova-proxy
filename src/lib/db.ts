@@ -58,23 +58,33 @@ async function rollupUsage(): Promise<void> {
     lastDay = (minTs ? localDayOf(Number(minTs)) : today - 1) - 1;
   }
   let rolled = 0;
-  for (let day = lastDay + 1; day < today; day++) {
-    const dayStart = day * 86400 - tz;
-    const dayEnd = dayStart + 86400;
-    // 先删后插: 幂等替换该日聚合, 兼容所有 MySQL/MariaDB 版本, 不依赖 VALUES()
-    await pool.query('DELETE FROM usage_daily WHERE day = ?', [day]);
-    await pool.query(`
-      INSERT INTO usage_daily (id, day, endpoint_id, model, requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens)
-      SELECT UUID(), ?, endpoint_id, COALESCE(NULLIF(model, ''), '未知模型'),
-        COUNT(*),
-        SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END),
-        SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END),
-        SUM(prompt_tokens), SUM(cached_tokens), SUM(completion_tokens), SUM(total_tokens)
-      FROM request_logs
-      WHERE is_test = 0 AND created_at >= ? AND created_at < ?
-      GROUP BY endpoint_id, COALESCE(NULLIF(model, ''), '未知模型')
-    `, [day, dayStart, dayEnd]);
-    rolled++;
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    for (let day = lastDay + 1; day < today; day++) {
+      const dayStart = day * 86400 - tz;
+      const dayEnd = dayStart + 86400;
+      // 先删后插: 幂等替换该日聚合, 兼容所有 MySQL/MariaDB 版本, 不依赖 VALUES()
+      await conn.query('DELETE FROM usage_daily WHERE day = ?', [day]);
+      await conn.query(`
+        INSERT INTO usage_daily (id, day, endpoint_id, model, requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens)
+        SELECT UUID(), ?, endpoint_id, COALESCE(NULLIF(model, ''), '未知模型'),
+          COUNT(*),
+          SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END),
+          SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END),
+          SUM(prompt_tokens), SUM(cached_tokens), SUM(completion_tokens), SUM(total_tokens)
+        FROM request_logs
+        WHERE is_test = 0 AND created_at >= ? AND created_at < ?
+        GROUP BY endpoint_id, COALESCE(NULLIF(model, ''), '未知模型')
+      `, [day, dayStart, dayEnd]);
+      rolled++;
+    }
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
   }
   if (today - 1 > lastDay) await setMeta('usage_rollup_day', String(today - 1));
   if (rolled > 0) console.log(`[DB] usage rollup: aggregated ${rolled} day(s)`);

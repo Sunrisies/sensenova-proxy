@@ -27,21 +27,32 @@ async function checkEndpointHealth(endpoint: { id: string; url: string; api_key:
 }
 
 async function runHealthCheck() {
-  const endpoints = await getEnabledEndpoints();
-  const now = Date.now();
+  try {
+    const endpoints = await getEnabledEndpoints();
+    const now = Date.now();
 
-  for (const endpoint of endpoints) {
-    if (!endpoint.healthy && (now - endpoint.last_check * 1000) < COOLDOWN_PERIOD) {
-      continue;
+    for (const endpoint of endpoints) {
+      if (!endpoint.healthy && (now - endpoint.last_check * 1000) < COOLDOWN_PERIOD) {
+        continue;
+      }
+
+      const isHealthy = await checkEndpointHealth(endpoint);
+
+      try {
+        if (isHealthy) {
+          await markHealthy(endpoint.id);
+        } else {
+          await markUnhealthy(endpoint.id);
+        }
+      } catch (writeError) {
+        // 单端点 DB 写失败: 不中断本轮, 避免一次故障影响全部端点
+        console.error('[HealthCheck] Failed to persist health state:', writeError);
+      }
     }
-
-    const isHealthy = await checkEndpointHealth(endpoint);
-
-    if (isHealthy) {
-      await markHealthy(endpoint.id);
-    } else {
-      await markUnhealthy(endpoint.id);
-    }
+  } catch (readError) {
+    // DB 读失败(如连接短暂断开): 记日志, 不抛出。
+    // 若抛出, setInterval 回调的 rejection 无人捕获, Node 15+ 默认会导致进程崩溃。
+    console.error('[HealthCheck] Health check run failed:', readError);
   }
 }
 

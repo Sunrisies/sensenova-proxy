@@ -6,6 +6,7 @@ import { getEndpointPlanModelIds } from './quota';
 
 const REQUEST_TIMEOUT = Number(process.env.PROXY_REQUEST_TIMEOUT_MS || 120000);
 const STREAM_IDLE_TIMEOUT = Number(process.env.PROXY_STREAM_IDLE_TIMEOUT_MS || 120000);
+const MAX_OUTPUT_TEXT = 1024 * 1024; // 1MiB: 超出后仅计数不存内容, 防超长流内存膨胀
 function debugLog(msg: string) {
   console.log(`[${new Date().toISOString()}] ${msg}`);
 }
@@ -305,7 +306,9 @@ export async function proxyRequest(
           try {
             const event = JSON.parse(value) as Record<string, unknown>;
             const delta = (event.choices as { delta?: { content?: unknown } }[] | undefined)?.[0]?.delta?.content;
-            if (typeof delta === 'string') outputText += delta;
+            if (typeof delta === 'string') {
+              if (outputText.length < MAX_OUTPUT_TEXT) outputText += delta;
+            }
             const usage = event.usage as Record<string, unknown> | undefined;
             if (usage) {
               const parsedUsage = readUsage({ usage });
@@ -474,7 +477,7 @@ export async function proxyRequest(
   }
   emitLog({ ...logEntry, created_at: Math.floor(Date.now() / 1000) });
 
-  return new Response(JSON.stringify({ error: 'All endpoints failed', details: lastError }), {
+  return new Response(JSON.stringify({ error: 'All endpoints failed' }), {
     status: 503,
     headers: { 'Content-Type': 'application/json' },
   });
