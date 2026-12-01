@@ -90,7 +90,17 @@ export default function EndpointsPage() {
   const [panels, setPanels] = useState<Record<string, EndpointPanel>>({});
 
   useEffect(() => {
-    fetchEndpoints();
+    const initialFetch = setTimeout(() => {
+      void fetchEndpoints(false);
+    }, 0);
+    // 与首页一致：每 60 秒自动刷新端点列表（配额授权状态也会随之更新）
+    const interval = setInterval(() => {
+      void fetchEndpoints(true);
+    }, 60000);
+    return () => {
+      clearTimeout(initialFetch);
+      clearInterval(interval);
+    };
   }, []);
 
   function getPanel(id: string): EndpointPanel {
@@ -111,13 +121,14 @@ export default function EndpointsPage() {
     setPanels(prev => ({ ...prev, [id]: { ...getPanel(id), ...update } }));
   }
 
-  async function fetchEndpoints() {
+  // silent=true 用于定时轮询：失败时不弹提示，保留当前列表等待下一轮
+  async function fetchEndpoints(silent = true) {
     try {
       const res = await fetch("/api/endpoints");
       const data = await res.json();
       setEndpoints(data);
     } catch {
-      toast.error("获取端点失败");
+      if (!silent) toast.error("获取端点失败");
     } finally {
       setLoading(false);
     }

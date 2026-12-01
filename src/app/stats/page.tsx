@@ -81,17 +81,28 @@ export default function StatsPage() {
     const query = new URLSearchParams({ range });
     if (endpointId !== "all") query.set("endpoint_id", endpointId);
     if (model !== "all") query.set("model", model);
-    const timer = setTimeout(() => {
-      setLoading(true);
-      fetch(`/api/stats?${query}`)
+    const serialized = query.toString();
+
+    // 首次请求切换筛选时整页提示加载；定时轮询静默刷新，避免闪屏
+    const run = (showLoading: boolean) => {
+      if (showLoading) setLoading(true);
+      fetch(`/api/stats?${serialized}`)
         .then(async (response) => {
           if (!response.ok) throw new Error("统计数据获取失败");
           setData(await response.json());
         })
-        .catch(() => setData(null))
-        .finally(() => setLoading(false));
-    }, 0);
-    return () => clearTimeout(timer);
+        .catch(() => { /* 保留上一次数据，等下一轮轮询重试 */ })
+        .finally(() => { if (showLoading) setLoading(false); });
+    };
+
+    const initialTimer = setTimeout(() => run(true), 0);
+    // 与首页一致：每 60 秒按当前筛选条件自动刷新一次
+    const interval = setInterval(() => run(false), 60000);
+
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
   }, [range, endpointId, model]);
 
   return (
