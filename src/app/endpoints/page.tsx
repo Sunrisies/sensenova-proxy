@@ -522,7 +522,7 @@ export default function EndpointsPage() {
                               value={panel.selectedModel}
                               onValueChange={(v) => updatePanel(ep.id, { selectedModel: v ?? "" })}
                             >
-                              <SelectTrigger className="w-[240px]">
+                              <SelectTrigger className="w-full sm:w-[240px]">
                                 <SelectValue placeholder="选择模型" />
                               </SelectTrigger>
                               <SelectContent>

@@ -109,7 +109,7 @@ export default function StatsPage() {
     <div className="space-y-6">
       <div>
         <div className="text-xs uppercase tracking-[0.18em] text-sky-600">Analytics / Usage</div>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">用量统计</h1>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">用量统计</h1>
         <p className="mt-2 text-sm text-muted-foreground">按时间、端点 Key 和模型查看调用次数、成功率与 Token 消耗</p>
       </div>
 
