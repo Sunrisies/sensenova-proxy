@@ -13,14 +13,24 @@ import {
 } from "@/components/ui/select";
 import {
   CheckCircle2,
+  Copy,
   FileText,
   Loader2,
   Play,
   Radio,
   Trash2,
+  Trophy,
   XCircle,
   Zap,
 } from "lucide-react";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { toast } from "sonner";
 
 interface Endpoint {
@@ -42,6 +52,36 @@ interface Usage {
   completion_tokens?: number;
   total_tokens?: number;
   token_estimated?: boolean;
+}
+interface BenchmarkRoundResult {
+  round: number;
+  success: boolean;
+  duration_ms: number;
+  ttfb_ms?: number;
+  status?: number;
+  error?: string;
+}
+interface BenchmarkModelResult {
+  model: string;
+  rounds: number;
+  success: number;
+  failed: number;
+  success_rate: number;
+  avg_duration_ms?: number;
+  min_duration_ms?: number;
+  avg_ttfb_ms?: number;
+  recommended: boolean;
+  last_error?: string;
+  details: BenchmarkRoundResult[];
+}
+interface BenchmarkResponse {
+  endpoint_id: string;
+  endpoint_name: string;
+  rounds: number;
+  concurrency: number;
+  stream: boolean;
+  model_count: number;
+  models: BenchmarkModelResult[];
 }
 interface TestRecord {
   id: string;
@@ -74,6 +114,8 @@ export default function TestPage() {
   const [streamMode, setStreamMode] = useState(true);
   const [testing, setTesting] = useState(false);
   const [history, setHistory] = useState<TestRecord[]>([]);
+  const [benchmarking, setBenchmarking] = useState(false);
+  const [benchmark, setBenchmark] = useState<BenchmarkResponse | null>(null);
   const outputRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -233,6 +275,31 @@ export default function TestPage() {
     }
   }
 
+  async function runBenchmark() {
+    if (!selectedEndpoint) return toast.error("请选择端点");
+    setBenchmarking(true);
+    try {
+      const res = await fetch(`/api/endpoints/${selectedEndpoint}/benchmark`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rounds: 3, concurrency: 3, stream: streamMode }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "基准测试失败");
+      setBenchmark(data as BenchmarkResponse);
+      toast.success(`完成：${data.model_count ?? data.models?.length ?? 0} 个模型`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "基准测试失败");
+    } finally {
+      setBenchmarking(false);
+    }
+  }
+
+  function useBenchmarkModel(model: string) {
+    setSelectedModel(model);
+    toast.success(`已选用 ${model}`);
+  }
+
   const endpoint = endpoints.find((item) => item.id === selectedEndpoint);
   return (
     <div className="min-h-[calc(100vh-7rem)] space-y-4 rounded-2xl bg-muted/50 p-4 text-foreground">
@@ -255,7 +322,7 @@ export default function TestPage() {
       </div>
       <Card className="border-border bg-card py-0 shadow-sm">
         <CardContent className="p-3">
-          <div className="grid gap-3 lg:grid-cols-[1.2fr_1.4fr_auto_auto] lg:items-end">
+          <div className="grid gap-3 lg:grid-cols-[1.2fr_1.4fr_auto_auto_auto] lg:items-end">
             <div>
               <label className="mb-1 block text-[11px] font-semibold uppercase text-muted-foreground">
                 端点 / Key
@@ -266,6 +333,7 @@ export default function TestPage() {
                   setSelectedEndpoint(value ?? "");
                   setModels([]);
                   setSelectedModel("");
+                  setBenchmark(null);
                 }}
               >
                 <SelectTrigger>
@@ -340,6 +408,10 @@ export default function TestPage() {
               <Play />
               {testing ? "测试中..." : "运行测试"}
             </Button>
+            <Button variant="outline" onClick={runBenchmark} disabled={benchmarking || !selectedEndpoint}>
+              <Trophy />
+              {benchmarking ? "测速中..." : "一键基准测试"}
+            </Button>
           </div>
           <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-border pt-2 text-[11px] text-muted-foreground">
             <span>
@@ -368,6 +440,7 @@ export default function TestPage() {
           </div>
         </CardContent>
       </Card>
+      {benchmark && <BenchmarkTable data={benchmark} onUse={useBenchmarkModel} />}
       <div ref={outputRef} className="space-y-3">
         {history.length === 0 ? (
           <Card className="border-dashed border-border bg-card py-0">
@@ -382,6 +455,92 @@ export default function TestPage() {
         )}
       </div>
     </div>
+  );
+}
+
+function formatBenchmarkMs(value?: number) {
+  return value == null ? "-" : `${value} ms`;
+}
+
+function BenchmarkTable({ data, onUse }: { data: BenchmarkResponse; onUse: (model: string) => void }) {
+  return (
+    <Card className="border-border bg-card py-0 shadow-sm">
+      <CardContent className="p-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+          <div className="flex items-center gap-2">
+            <Trophy className="h-4 w-4 text-amber-500" />
+            <b className="text-sm text-foreground">模型基准测试</b>
+            <Badge variant="outline" className="text-[11px]">{data.endpoint_name}</Badge>
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            {data.rounds} 轮 · 并发 {data.concurrency} · {data.stream ? "流式" : "非流式"} · {data.models.length} 个模型
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-16">排名</TableHead>
+                <TableHead>模型</TableHead>
+                <TableHead>成功率</TableHead>
+                <TableHead>平均耗时</TableHead>
+                <TableHead>最小耗时</TableHead>
+                <TableHead>平均首字</TableHead>
+                <TableHead className="text-right">操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.models.map((model, index) => (
+                <TableRow key={model.model} className={model.recommended ? "bg-emerald-50/70 dark:bg-emerald-500/10" : undefined}>
+                  <TableCell className="font-semibold">
+                    {index + 1}
+                    {model.recommended && (
+                      <span className="ml-1 text-[10px] text-emerald-600 dark:text-emerald-400">推荐</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {model.model}
+                    {model.last_error && (
+                      <div className="max-w-[260px] truncate text-[10px] text-rose-500" title={model.last_error}>
+                        {model.last_error}
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <span className={model.success_rate === 1 ? "text-emerald-600 dark:text-emerald-400" : model.success_rate >= 0.5 ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}>
+                      {(model.success_rate * 100).toFixed(0)}%
+                    </span>
+                    <span className="ml-1 text-[10px] text-muted-foreground">({model.success}/{model.rounds})</span>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{formatBenchmarkMs(model.avg_duration_ms)}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatBenchmarkMs(model.min_duration_ms)}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatBenchmarkMs(model.avg_ttfb_ms)}</TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(model.model)
+                            .then(() => toast.success("已复制模型名"))
+                            .catch(() => toast.error("复制失败"));
+                        }}
+                      >
+                        <Copy />
+                        复制
+                      </Button>
+                      <Button size="xs" variant={model.recommended ? "default" : "outline"} onClick={() => onUse(model.model)}>
+                        使用
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
