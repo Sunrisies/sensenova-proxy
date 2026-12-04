@@ -69,3 +69,7 @@ next-env.d.ts
 
 # local dev server logs
 dev-*.log
+
+# playwright test artifacts
+test-results/
+playwright-report/

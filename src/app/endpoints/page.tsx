@@ -476,7 +476,7 @@ export default function EndpointsPage() {
                   {/* Endpoint Info Row */}
                   <div className="space-y-4">
                     <div className="flex items-start gap-3">
-                      <Badge variant="outline" className={ep.healthy ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}>
+                      <Badge variant="outline" className={ep.healthy ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300"}>
                         {ep.healthy ? "健康" : "不健康"}
                       </Badge>
                       <div className="min-w-0 flex-1">
@@ -558,12 +558,12 @@ export default function EndpointsPage() {
 
                       {/* 流式输出框 */}
                       {panel.streamMode && (panel.streamOutput || panel.testing) && (
-                        <div className="rounded-lg border border-slate-200 bg-slate-950 p-3">
-                          <div className="mb-1.5 flex items-center justify-between text-[10px]">
-                            <span className="text-slate-500">STREAM OUTPUT</span>
+                        <div className="rounded-lg border border-border bg-slate-950 p-3">
+                          <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                            <span className="text-muted-foreground">STREAM OUTPUT</span>
                             <div className="flex items-center gap-3">
                               {panel.streamTiming && (
-                                <span className="text-slate-600">
+                                <span className="text-muted-foreground">
                                   {panel.streamTiming.ttfb !== undefined && <span>首字 {panel.streamTiming.ttfb}ms · </span>}
                                   {panel.streamTiming.total !== undefined && <span>总耗时 {panel.streamTiming.total}ms</span>}
                                 </span>
@@ -571,7 +571,7 @@ export default function EndpointsPage() {
                               {panel.streamOutput && !panel.testing && (
                                 <button
                                   onClick={() => { navigator.clipboard.writeText(panel.streamOutput); toast.success("已复制到剪贴板"); }}
-                                  className="text-slate-500 hover:text-slate-300 transition-colors"
+                                  className="text-muted-foreground hover:text-foreground transition-colors"
                                   title="复制输出"
                                 >📋</button>
                               )}
@@ -583,14 +583,14 @@ export default function EndpointsPage() {
                           </pre>
                           {/* 完成状态栏 */}
                           {!panel.testing && panel.testResult && (
-                            <div className="mt-2 flex items-center gap-2 border-t border-slate-800 pt-2 text-[11px]">
+                            <div className="mt-2 flex items-center gap-2 border-t border-border pt-2 text-[11px]">
                               {panel.testResult.success ? (
                                 <>
                                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-400">
                                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />成功
                                   </span>
-                                  {panel.testResult.model && <span className="text-slate-500">{panel.testResult.model}</span>}
-                                  <span className="ml-auto text-slate-600">{panel.testResult.duration}ms</span>
+                                  {panel.testResult.model && <span className="text-muted-foreground">{panel.testResult.model}</span>}
+                                  <span className="ml-auto text-muted-foreground">{panel.testResult.duration}ms</span>
                                 </>
                               ) : (
                                 <>
@@ -607,14 +607,14 @@ export default function EndpointsPage() {
 
                       {/* 非流式测试结果 */}
                       {!panel.streamMode && panel.testResult && (
-                        <div className={`p-3 rounded-lg text-sm ${panel.testResult.success ? "bg-green-50 border border-green-200" : "bg-red-50 border border-red-200"}`}>
+                        <div className={`p-3 rounded-lg text-sm ${panel.testResult.success ? "bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30" : "bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30"}`}>
                           <div className="flex items-center gap-2 mb-1">
                             {panel.testResult.success ? (
-                              <CheckCircle className="h-4 w-4 text-green-600" />
+                              <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />
                             ) : (
-                              <XCircle className="h-4 w-4 text-red-600" />
+                              <XCircle className="h-4 w-4 text-red-600 dark:text-red-400" />
                             )}
-                            <span className={panel.testResult.success ? "text-green-700" : "text-red-700"}>
+                            <span className={panel.testResult.success ? "text-green-700 dark:text-green-300" : "text-red-700 dark:text-red-300"}>
                               {panel.testResult.success ? "测试成功" : "测试失败"}
                             </span>
                           </div>
@@ -622,7 +622,7 @@ export default function EndpointsPage() {
                             <div>状态码: {panel.testResult.status} | 耗时: {panel.testResult.duration}ms</div>
                             {panel.testResult.model && <div>模型: {panel.testResult.model}</div>}
                             {panel.testResult.content && <div>响应: {panel.testResult.content}</div>}
-                            {panel.testResult.error && <div className="text-red-600">错误: {panel.testResult.error}</div>}
+                            {panel.testResult.error && <div className="text-red-600 dark:text-red-400">错误: {panel.testResult.error}</div>}
                           </div>
                         </div>
                       )}

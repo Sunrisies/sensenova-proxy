@@ -144,7 +144,7 @@ function LogsView() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">实时日志</h1>
         <div className="flex flex-wrap items-center gap-2 sm:gap-4">
-          <Badge variant="outline" className={connected ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}>
+          <Badge variant="outline" className={connected ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300"}>
             {connected ? "已连接" : "未连接"}
           </Badge>
           <span className="text-sm text-muted-foreground">共 {total} 条，最新在前</span>
@@ -206,19 +206,19 @@ function formatTime(ts: number) {
 function StatusPill({ status, success }: { status: number; success: boolean }) {
   if (!status) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-600 ring-1 ring-rose-200">
+      <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 dark:bg-rose-500/10 px-1.5 py-0.5 text-[11px] font-medium text-rose-600 dark:text-rose-400 ring-1 ring-rose-200 dark:ring-rose-500/30">
         <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
         错误
       </span>
     );
   }
   const tone = success
-    ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+    ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-500/30"
     : status >= 500
-      ? "bg-rose-50 text-rose-700 ring-rose-200"
+      ? "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-rose-200 dark:ring-rose-500/30"
       : status >= 400
-        ? "bg-amber-50 text-amber-700 ring-amber-200"
-        : "bg-emerald-50 text-emerald-700 ring-emerald-200";
+        ? "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 ring-amber-200 dark:ring-amber-500/30"
+        : "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-500/30";
   return (
     <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ring-1 ${tone}`}>
       {status}
@@ -273,7 +273,7 @@ function LogRow({ log }: { log: LogEntry }) {
           <div className="flex items-center gap-1">
             <Badge variant="outline">{log.stream ? "流式" : "非流式"}</Badge>
             {log.switched && <Badge variant="outline" className="text-orange-500">已切换</Badge>}
-            {log.is_test && <Badge variant="outline" className="border-sky-200 text-sky-600">测试</Badge>}
+            {log.is_test && <Badge variant="outline" className="border-sky-200 dark:border-sky-500/30 text-sky-600 dark:text-sky-400">测试</Badge>}
           </div>
         </TableCell>
         <TableCell className="text-muted-foreground">{formatTokens(log)}</TableCell>
@@ -290,7 +290,7 @@ function LogRow({ log }: { log: LogEntry }) {
             {log.attempts && log.attempts.length > 1 && (
               <div className="text-muted-foreground">
                 尝试明细：{log.attempts.map((attempt, index) => (
-                  <span key={`${attempt.endpoint_name}-${index}`} className={attempt.success ? "text-emerald-600" : "text-rose-600"}>
+                  <span key={`${attempt.endpoint_name}-${index}`} className={attempt.success ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}>
                     {index > 0 ? " → " : ""}{attempt.endpoint_name} ({attempt.status || "网络错误"})
                   </span>
                 ))}

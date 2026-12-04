@@ -49,11 +49,11 @@ function compactNumber(value: number): string {
 }
 
 const TONE_CLASSES: Record<"slate" | "emerald" | "rose" | "indigo" | "sky", { text: string; dot: string }> = {
-  slate: { text: "text-slate-900", dot: "bg-slate-400" },
-  emerald: { text: "text-emerald-600", dot: "bg-emerald-500" },
-  rose: { text: "text-rose-600", dot: "bg-rose-500" },
-  indigo: { text: "text-indigo-600", dot: "bg-indigo-500" },
-  sky: { text: "text-sky-600", dot: "bg-sky-500" },
+  slate: { text: "text-foreground", dot: "bg-muted-foreground" },
+  emerald: { text: "text-emerald-600 dark:text-emerald-400", dot: "bg-emerald-500" },
+  rose: { text: "text-rose-600 dark:text-rose-400", dot: "bg-rose-500" },
+  indigo: { text: "text-primary", dot: "bg-indigo-500" },
+  sky: { text: "text-sky-600 dark:text-sky-400", dot: "bg-sky-500" },
 };
 
 export default function StatsPage() {
@@ -108,7 +108,7 @@ export default function StatsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <div className="text-xs uppercase tracking-[0.18em] text-sky-600">Analytics / Usage</div>
+        <div className="text-xs uppercase tracking-[0.18em] text-sky-600 dark:text-sky-400">Analytics / Usage</div>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">用量统计</h1>
         <p className="mt-2 text-sm text-muted-foreground">按时间、端点 Key 和模型查看调用次数、成功率与 Token 消耗</p>
       </div>
@@ -197,7 +197,7 @@ export default function StatsPage() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-sm">
                   <thead><tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><th className="px-5 py-3">模型</th><th className="px-3 py-3">调用次数</th><th className="px-3 py-3">成功</th><th className="px-3 py-3">失败</th><th className="px-3 py-3">成功率</th><th className="px-3 py-3">输入 Token</th><th className="px-3 py-3">缓存 Token</th><th className="px-3 py-3">输出 Token</th><th className="px-5 py-3">总 Token</th></tr></thead>
-                  <tbody>{data.stats.by_model.map((item) => <tr key={item.model} className="border-b last:border-0"><td className="px-5 py-4 font-medium">{item.model}</td><td className="px-3 py-4">{formatNumber(item.requests)}</td><td className="px-3 py-4 text-emerald-600">{formatNumber(item.successful_requests)}</td><td className="px-3 py-4 text-rose-600">{formatNumber(item.failed_requests)}</td><td className="px-3 py-4">{item.requests ? `${Math.round(item.successful_requests / item.requests * 1000) / 10}%` : "-"}</td><td className="px-3 py-4">{displayToken(item.prompt_tokens, compact)}</td><td className="px-3 py-4 text-sky-600">{displayToken(item.cached_tokens, compact)}</td><td className="px-3 py-4">{displayToken(item.completion_tokens, compact)}</td><td className="px-5 py-4 font-medium">{displayToken(item.total_tokens, compact)}</td></tr>)}</tbody>
+                  <tbody>{data.stats.by_model.map((item) => <tr key={item.model} className="border-b last:border-0"><td className="px-5 py-4 font-medium">{item.model}</td><td className="px-3 py-4">{formatNumber(item.requests)}</td><td className="px-3 py-4 text-emerald-600 dark:text-emerald-400">{formatNumber(item.successful_requests)}</td><td className="px-3 py-4 text-rose-600 dark:text-rose-400">{formatNumber(item.failed_requests)}</td><td className="px-3 py-4">{item.requests ? `${Math.round(item.successful_requests / item.requests * 1000) / 10}%` : "-"}</td><td className="px-3 py-4">{displayToken(item.prompt_tokens, compact)}</td><td className="px-3 py-4 text-sky-600 dark:text-sky-400">{displayToken(item.cached_tokens, compact)}</td><td className="px-3 py-4">{displayToken(item.completion_tokens, compact)}</td><td className="px-5 py-4 font-medium">{displayToken(item.total_tokens, compact)}</td></tr>)}</tbody>
                 </table>
                 {data.stats.by_model.length === 0 && <div className="py-12 text-center text-sm text-muted-foreground">当前筛选条件下暂无调用记录</div>}
               </div>
