@@ -1,7 +1,12 @@
 import { isUtf8 } from "node:buffer";
 
-/** 单条请求正文最多保存 256 KiB，避免大 body 撑爆数据库/内存。 */
-export const BODY_CAPTURE_LIMIT_BYTES = 256 * 1024;
+/** 单条请求正文默认最多保存 4 MiB；可用 BODY_CAPTURE_LIMIT_BYTES 调整，硬上限 16 MiB。 */
+const DEFAULT_BODY_CAPTURE_LIMIT_BYTES = 4 * 1024 * 1024;
+const configuredBodyLimit = Number(process.env.BODY_CAPTURE_LIMIT_BYTES);
+export const BODY_CAPTURE_LIMIT_BYTES =
+  Number.isFinite(configuredBodyLimit) && configuredBodyLimit >= 64 * 1024
+    ? Math.min(configuredBodyLimit, 16 * 1024 * 1024)
+    : DEFAULT_BODY_CAPTURE_LIMIT_BYTES;
 
 export type CapturedRequestBody = {
   request_body: string | null;
