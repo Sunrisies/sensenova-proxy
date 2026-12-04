@@ -235,29 +235,29 @@ export default function TestPage() {
 
   const endpoint = endpoints.find((item) => item.id === selectedEndpoint);
   return (
-    <div className="min-h-[calc(100vh-7rem)] space-y-4 rounded-2xl bg-slate-50 p-4 text-slate-900">
-      <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-200 pb-3">
+    <div className="min-h-[calc(100vh-7rem)] space-y-4 rounded-2xl bg-muted/50 p-4 text-foreground">
+      <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border pb-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">
             模型连通性测试
           </h1>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             验证指定 Key、模型和流式响应，记录保留在当前会话
           </p>
         </div>
         <Badge
           variant="outline"
-          className="gap-1 border-sky-200 bg-sky-50 text-sky-700"
+          className="gap-1 border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300"
         >
           <Radio className="h-3 w-3" />
           实时输出
         </Badge>
       </div>
-      <Card className="border-slate-200 bg-white py-0 shadow-sm">
+      <Card className="border-border bg-card py-0 shadow-sm">
         <CardContent className="p-3">
           <div className="grid gap-3 lg:grid-cols-[1.2fr_1.4fr_auto_auto] lg:items-end">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-500">
+              <label className="mb-1 block text-[11px] font-semibold uppercase text-muted-foreground">
                 端点 / Key
               </label>
               <Select
@@ -288,10 +288,10 @@ export default function TestPage() {
               </Select>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-500">
+              <label className="mb-1 block text-[11px] font-semibold uppercase text-muted-foreground">
                 模型{" "}
                 {loadingModels && (
-                  <span className="ml-1 text-sky-600">自动加载中...</span>
+                  <span className="ml-1 text-sky-600 dark:text-sky-400">自动加载中...</span>
                 )}
               </label>
               <Select
@@ -314,10 +314,10 @@ export default function TestPage() {
               </Select>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-500">
+              <label className="mb-1 block text-[11px] font-semibold uppercase text-muted-foreground">
                 响应方式
               </label>
-              <div className="flex h-8 rounded-md border border-slate-200 bg-white p-0.5">
+              <div className="flex h-8 rounded-md border border-border bg-card p-0.5">
                 <Button
                   size="xs"
                   variant={streamMode ? "secondary" : "ghost"}
@@ -341,16 +341,16 @@ export default function TestPage() {
               {testing ? "测试中..." : "运行测试"}
             </Button>
           </div>
-          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-slate-100 pt-2 text-[11px] text-slate-400">
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-border pt-2 text-[11px] text-muted-foreground">
             <span>
               地址{" "}
-              <b className="font-medium text-slate-600">
+              <b className="font-medium text-muted-foreground">
                 {endpoint?.url || "未选择"}
               </b>
             </span>
             <span>
               模型列表{" "}
-              <b className="font-medium text-slate-600">
+              <b className="font-medium text-muted-foreground">
                 {loadingModels ? "加载中" : `${models.length} 个`}
               </b>
             </span>
@@ -358,7 +358,7 @@ export default function TestPage() {
             <Button
               variant="ghost"
               size="xs"
-              className="ml-auto h-5 text-slate-400"
+              className="ml-auto h-5 text-muted-foreground"
               onClick={() => setHistory([])}
               disabled={!history.length}
             >
@@ -370,8 +370,8 @@ export default function TestPage() {
       </Card>
       <div ref={outputRef} className="space-y-3">
         {history.length === 0 ? (
-          <Card className="border-dashed border-slate-300 bg-white py-0">
-            <CardContent className="py-16 text-center text-sm text-slate-400">
+          <Card className="border-dashed border-border bg-card py-0">
+            <CardContent className="py-16 text-center text-sm text-muted-foreground">
               选择端点后模型会自动加载，准备好后运行测试
             </CardContent>
           </Card>
@@ -388,30 +388,30 @@ export default function TestPage() {
 function TestResult({ record }: { record: TestRecord }) {
   const success = record.status === "success";
   return (
-    <Card className="overflow-hidden border-slate-200 bg-white py-0 shadow-sm">
+    <Card className="overflow-hidden border-border bg-card py-0 shadow-sm">
       <CardContent className="p-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             {record.status === "running" ? (
-              <Loader2 className="h-4 w-4 animate-spin text-sky-600" />
+              <Loader2 className="h-4 w-4 animate-spin text-sky-600 dark:text-sky-400" />
             ) : success ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             ) : (
-              <XCircle className="h-4 w-4 text-rose-600" />
+              <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
             )}
-            <b className="truncate text-sm text-slate-800">{record.model}</b>
-            <Badge variant="outline" className="text-[10px]">
+            <b className="truncate text-sm text-foreground">{record.model}</b>
+            <Badge variant="outline" className="text-[11px]">
               {record.endpointName}
             </Badge>
             <Badge
               variant={record.stream ? "default" : "secondary"}
-              className="text-[10px]"
+              className="text-[11px]"
             >
               {record.stream ? "流式" : "普通"}
             </Badge>
             <Badge
               variant={record.status === "error" ? "destructive" : "outline"}
-              className="text-[10px]"
+              className="text-[11px]"
             >
               {record.status === "running"
                 ? "运行中"
@@ -420,7 +420,7 @@ function TestResult({ record }: { record: TestRecord }) {
                   : "失败"}
             </Badge>
           </div>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-muted-foreground">
             {record.timestamp.toLocaleTimeString("zh-CN")}
           </span>
         </div>
@@ -436,7 +436,7 @@ function TestResult({ record }: { record: TestRecord }) {
               )}
             </pre>
           </div>
-          <div className="grid grid-cols-2 overflow-hidden rounded-md border border-slate-100 bg-slate-50">
+          <div className="grid grid-cols-2 overflow-hidden rounded-md border border-border bg-muted/50">
             <Metric
               label="首字延迟"
               value={record.ttfb == null ? "-" : `${record.ttfb} ms`}
@@ -468,7 +468,7 @@ function TestResult({ record }: { record: TestRecord }) {
           </div>
         </div>
         {record.error && (
-          <div className="border-t border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          <div className="border-t border-rose-100 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
             {record.error}
           </div>
         )}
@@ -478,9 +478,9 @@ function TestResult({ record }: { record: TestRecord }) {
 }
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border-b border-r border-slate-100 bg-white p-2.5">
-      <span className="block text-[10px] text-slate-400">{label}</span>
-      <b className="mt-1 block text-sm text-slate-800">{value}</b>
+    <div className="border-b border-r border-border bg-card p-2.5">
+      <span className="block text-[11px] text-muted-foreground">{label}</span>
+      <b className="mt-1 block text-sm text-foreground">{value}</b>
     </div>
   );
 }

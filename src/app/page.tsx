@@ -81,19 +81,19 @@ function QuotaWindow({ label, window }: { label: string; window: PoolWindow }) {
   return (
     <div className="min-w-0">
       <div className="mb-1 flex items-baseline justify-between gap-1 text-[11px]">
-        <span className="shrink-0 font-medium text-slate-500">{label}</span>
+        <span className="shrink-0 font-medium text-muted-foreground">{label}</span>
         <span className="min-w-0 shrink truncate tabular-nums">
-          <span className="text-xs font-semibold text-slate-900">{formatTokens(window.remaining)}</span>
-          <span className="text-slate-400"> / {formatTokens(window.limit)}</span>
-          <span className={`ml-1 text-[11px] font-semibold ${percent > 50 ? "text-emerald-600" : percent > 20 ? "text-amber-600" : "text-rose-600"}`}>
+          <span className="text-xs font-semibold text-foreground">{formatTokens(window.remaining)}</span>
+          <span className="text-muted-foreground"> / {formatTokens(window.limit)}</span>
+          <span className={`ml-1 text-[11px] font-semibold ${percent > 50 ? "text-emerald-600 dark:text-emerald-400" : percent > 20 ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"}`}>
             {percent.toFixed(0)}%
           </span>
         </span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
         <div className={`h-full rounded-full transition-all ${getBarColor(percent)}`} style={{ width: `${percent}%` }} />
       </div>
-      <div className="mt-1 text-[10px] leading-tight text-slate-400">{formatReset(window.reset_at)}</div>
+      <div className="mt-1 text-[11px] leading-tight text-muted-foreground">{formatReset(window.reset_at)}</div>
     </div>
   );
 }
@@ -159,10 +159,10 @@ export default function Dashboard() {
           </span>
           <div>
             <h1 className="text-lg font-semibold leading-tight tracking-tight text-foreground">端点配额总览</h1>
-            <p className="text-[10px] uppercase tracking-[0.18em] text-indigo-500">SenseNova Proxy</p>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-primary">SenseNova Proxy</p>
           </div>
         </div>
-        <div className="text-[11px] text-slate-400">
+        <div className="text-[11px] text-muted-foreground">
           每 60 秒刷新{lastUpdated && <span className="ml-1">· {lastUpdated.toLocaleTimeString("zh-CN")}</span>}
         </div>
       </div>
@@ -170,7 +170,7 @@ export default function Dashboard() {
       <ModelTrendCharts compact />
 
       {status.endpoints.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 py-16 text-center text-slate-500">暂无端点，请先添加端点</div>
+        <div className="rounded-2xl border border-dashed border-border py-16 text-center text-muted-foreground">暂无端点，请先添加端点</div>
       ) : (
         <div className="grid gap-2.5 md:grid-cols-2">
           {status.endpoints.map((endpoint) => {
@@ -178,23 +178,23 @@ export default function Dashboard() {
             const pools = endpointUsage?.pools ?? [];
             const modelCount = new Set(pools.flatMap((pool) => pool.model_ids)).size;
             return (
-              <Card key={endpoint.id} className="group overflow-hidden border-slate-200 bg-white py-0 text-slate-900 shadow-sm transition-shadow hover:shadow-md">
+              <Card key={endpoint.id} className="group overflow-hidden border-border bg-card py-0 text-foreground shadow-sm transition-shadow hover:shadow-md">
                 <div className={endpoint.healthy ? "h-1 w-full bg-gradient-to-r from-emerald-400 via-emerald-500 to-teal-400" : "h-1 w-full bg-gradient-to-r from-rose-400 via-rose-500 to-pink-400"} />
                 <CardContent className="flex flex-col p-2.5">
                   {/* 端点头部 */}
-                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${endpoint.healthy ? "bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.15)]" : "bg-rose-400 shadow-[0_0_0_3px_rgba(251,113,133,0.15)]"}`} />
                       <div className="min-w-0">
-                        <h2 className="truncate text-sm font-semibold leading-tight text-slate-900">{endpoint.name}</h2>
-                        <p className="truncate text-[11px] leading-tight text-slate-400">{endpoint.url} · P{endpoint.priority} · W{endpoint.weight}</p>
+                        <h2 className="truncate text-sm font-semibold leading-tight text-foreground">{endpoint.name}</h2>
+                        <p className="truncate text-[11px] leading-tight text-muted-foreground">{endpoint.url} · P{endpoint.priority} · W{endpoint.weight}</p>
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-0.5">
-                      <Badge className={endpoint.healthy ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}>
+                      <Badge className={endpoint.healthy ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300"}>
                         {endpoint.healthy ? "健康" : "不健康"}
                       </Badge>
-                      <span className={`text-[10px] ${endpointUsage?.authorization === "valid" ? "text-emerald-500" : endpointUsage?.authorization === "invalid" ? "text-rose-500" : "text-slate-400"}`}>
+                      <span className={`text-[11px] ${endpointUsage?.authorization === "valid" ? "text-emerald-500" : endpointUsage?.authorization === "invalid" ? "text-rose-500" : "text-muted-foreground"}`}>
                         {endpointUsage?.authorization === "valid" ? "授权正常" : endpointUsage?.authorization === "invalid" ? "授权失效" : "未配置授权"}
                       </span>
                     </div>
@@ -202,40 +202,40 @@ export default function Dashboard() {
 
                   {/* 积分池标题行 - 精简 */}
                   <div className="mb-1.5 flex shrink-0 items-center justify-between text-[11px]">
-                    <span className="font-medium text-slate-600">
-                      积分池{endpointUsage?.plan && <span className="ml-1 font-normal text-slate-400">{endpointUsage.plan}</span>}
+                    <span className="font-medium text-muted-foreground">
+                      积分池{endpointUsage?.plan && <span className="ml-1 font-normal text-muted-foreground">{endpointUsage.plan}</span>}
                     </span>
-                    {endpointUsage?.authorization !== "valid" && <span className="text-slate-400">需要配额授权</span>}
+                    {endpointUsage?.authorization !== "valid" && <span className="text-muted-foreground">需要配额授权</span>}
                   </div>
 
                   {/* 积分池内容 */}
                   <div className="flex-1">
-                    {endpointUsage?.authorization === "invalid" && <div className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">{endpointUsage.error ?? "请在端点管理中重新授权"}</div>}
-                    {endpointUsage?.authorization === "not_configured" && <div className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-500">请在端点管理中配置该账号的配额授权</div>}
+                    {endpointUsage?.authorization === "invalid" && <div className="rounded-md border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-700 dark:text-rose-300">{endpointUsage.error ?? "请在端点管理中重新授权"}</div>}
+                    {endpointUsage?.authorization === "not_configured" && <div className="rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">请在端点管理中配置该账号的配额授权</div>}
                     {endpointUsage?.authorization === "valid" && (
                       <div className="space-y-1">
                         {pools.map((pool) => (
-                          <div key={pool.id} className="rounded-md bg-slate-50 px-2.5 py-1 ring-1 ring-slate-100">
+                          <div key={pool.id} className="rounded-md bg-muted/50 px-2.5 py-1 ring-1 ring-border">
                             <div className="mb-1 flex items-center justify-between text-[11px]">
-                              <span className="font-medium text-slate-800">{pool.name}</span>
-                              <span className="text-slate-400">{pool.pool_type === "dedicated" ? "专属" : "通用"}</span>
+                              <span className="font-medium text-foreground">{pool.name}</span>
+                              <span className="text-muted-foreground">{pool.pool_type === "dedicated" ? "专属" : "通用"}</span>
                             </div>
                             <div className="grid grid-cols-2 gap-2">
                               <QuotaWindow label="5小时" window={pool.window_5h} />
                               <QuotaWindow label="7天" window={pool.window_7d} />
                             </div>
-                            <div className="mt-1 truncate font-mono text-[10px] text-slate-400" title={pool.model_ids.join("、")}>
+                            <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground" title={pool.model_ids.join("、")}>
                               {pool.model_ids.join(" · ")}
                             </div>
                           </div>
                         ))}
-                        {pools.length === 0 && <div className="text-[11px] text-slate-400">该端点暂无积分池数据</div>}
+                        {pools.length === 0 && <div className="text-[11px] text-muted-foreground">该端点暂无积分池数据</div>}
                       </div>
                     )}
                   </div>
 
                   {/* 底部信息 */}
-                  <div className="mt-1.5 flex shrink-0 items-center justify-between border-t border-slate-100 pt-1.5 text-[10px] text-slate-400">
+                  <div className="mt-1.5 flex shrink-0 items-center justify-between border-t border-border pt-1.5 text-[11px] text-muted-foreground">
                     <span>错误 {endpoint.error_count}</span>
                     <span>{modelCount} 个模型</span>
                     <span>{endpoint.enabled ? "已启用" : "已禁用"}</span>
