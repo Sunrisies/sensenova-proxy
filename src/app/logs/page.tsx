@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Copy, ScrollText } from "lucide-react";
+import { Check, Copy, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -322,6 +322,7 @@ function LogRow({ log }: { log: LogEntry }) {
   const [body, setBody] = useState<RequestBodyDetail | null>(null);
   const [bodyLoading, setBodyLoading] = useState(false);
   const [bodyError, setBodyError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const hasDetail = Boolean(log.error || (log.attempts && log.attempts.length > 1));
 
   async function openBody() {
@@ -345,6 +346,8 @@ function LogRow({ log }: { log: LogEntry }) {
     if (!body) return;
     try {
       await navigator.clipboard.writeText(body.request_body);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
       toast.success("已复制请求正文");
     } catch {
       toast.error("复制失败");
@@ -418,33 +421,56 @@ function LogRow({ log }: { log: LogEntry }) {
           </TableCell>
         </TableRow>
       )}
-      <Dialog open={bodyOpen} onOpenChange={setBodyOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-4xl">
-          <DialogHeader>
-            <DialogTitle>请求正文</DialogTitle>
-            <DialogDescription>
-              {log.model ? `${log.model} · ` : ""}
-              {body?.request_bytes != null ? formatBytes(body.request_bytes) : ""}
-              {body?.request_truncated
-                ? ` · 已截断（上限 ${formatBytes(body.limit_bytes ?? 4 * 1024 * 1024)}）`
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          {bodyLoading && <div className="text-muted-foreground">加载正文...</div>}
-          {bodyError && <div className="text-destructive">{bodyError}</div>}
-          {body && (
-            <div className="space-y-2">
-              <div className="flex justify-end">
-                <Button size="sm" variant="outline" onClick={copyBody}>
-                  <Copy />
-                  复制正文
-                </Button>
+      <Dialog
+        open={bodyOpen}
+        onOpenChange={(open) => {
+          setBodyOpen(open);
+          if (!open) setCopied(false);
+        }}
+      >
+        <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+          <DialogHeader className="shrink-0 border-b border-border px-5 py-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 pr-8">
+              <div className="min-w-0">
+                <DialogTitle className="text-base">请求正文</DialogTitle>
+                <DialogDescription className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                  {log.model && (
+                    <Badge variant="outline" className="font-mono text-[11px]">
+                      {log.model}
+                    </Badge>
+                  )}
+                  {body?.request_bytes != null && <span>{formatBytes(body.request_bytes)}</span>}
+                  {body?.request_truncated && (
+                    <Badge variant="outline" className="border-amber-300 text-amber-700 dark:border-amber-500/30 dark:text-amber-300">
+                      已截断 · 上限 {formatBytes(body.limit_bytes ?? 4 * 1024 * 1024)}
+                    </Badge>
+                  )}
+                </DialogDescription>
               </div>
-              <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/60 p-3 font-mono text-xs leading-5">
+              <Button size="sm" variant="outline" onClick={copyBody} disabled={!body}>
+                {copied ? <Check className="text-emerald-600 dark:text-emerald-400" /> : <Copy />}
+                {copied ? "已复制" : "复制正文"}
+              </Button>
+            </div>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-auto bg-muted/30 p-4">
+            {bodyLoading && (
+              <div className="space-y-3" aria-live="polite">
+                <div className="h-4 w-1/3 animate-pulse rounded bg-muted" />
+                <div className="h-48 w-full animate-pulse rounded-lg bg-muted" />
+              </div>
+            )}
+            {bodyError && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                {bodyError}
+              </div>
+            )}
+            {body && (
+              <pre className="whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-3 font-mono text-xs leading-5 text-foreground">
                 {body.request_body}
               </pre>
-            </div>
-          )}
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </>
