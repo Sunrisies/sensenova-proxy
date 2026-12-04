@@ -11,8 +11,10 @@ import {
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-const REQUEST_TIMEOUT = Number(process.env.BENCHMARK_REQUEST_TIMEOUT_MS || 20000);
-const TEST_MESSAGE = 'Reply with exactly: ok';
+const REQUEST_TIMEOUT = Number(process.env.BENCHMARK_REQUEST_TIMEOUT_MS || 30000);
+const REQUEST_DELAY_MS = Number(process.env.BENCHMARK_REQUEST_DELAY_MS || 800);
+const MAX_RATE_LIMIT_RETRIES = Number(process.env.BENCHMARK_RATE_LIMIT_RETRIES || 2);
+const TEST_MESSAGE = 'Hi, reply with one sentence.';
 const SKIP_MODELS = new Set(['sensenova-6.7-flash-lite']);
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
@@ -36,7 +38,7 @@ async function runNonStreamRound(endpoint: { url: string; api_key: string }, mod
       body: JSON.stringify({
         model,
         messages: [{ role: 'user', content: TEST_MESSAGE }],
-        max_tokens: 128,
+        max_tokens: 512,
       }),
       signal: controller.signal,
     });
@@ -70,7 +72,7 @@ async function runStreamRound(endpoint: { url: string; api_key: string }, model:
       body: JSON.stringify({
         model,
         messages: [{ role: 'user', content: TEST_MESSAGE }],
-        max_tokens: 128,
+        max_tokens: 512,
         stream: true,
         stream_options: { include_usage: true },
       }),
@@ -136,6 +138,29 @@ async function runStreamRound(endpoint: { url: string; api_key: string }, model:
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function runRoundWithRetry(
+  endpoint: { url: string; api_key: string },
+  model: string,
+  stream: boolean,
+): Promise<Omit<BenchmarkRoundResult, 'round'>> {
+  let result = stream
+    ? await runStreamRound(endpoint, model)
+    : await runNonStreamRound(endpoint, model);
+
+  for (let attempt = 0; attempt < MAX_RATE_LIMIT_RETRIES && result.status === 429; attempt += 1) {
+    // 429 通常是 RPM/TPM 限流；退避后再试，避免把限流误判成模型不可用。
+    await sleep(attempt === 0 ? 2000 : 5000);
+    result = stream
+      ? await runStreamRound(endpoint, model)
+      : await runNonStreamRound(endpoint, model);
+  }
+  return result;
+}
+
 async function listEndpointModels(endpoint: { url: string; api_key: string }): Promise<string[]> {
   const response = await fetch(`${endpoint.url}/models`, {
     headers: { Authorization: `Bearer ${endpoint.api_key}` },
@@ -162,7 +187,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     stream?: unknown;
   };
   const rounds = clampInt(body.rounds, 1, 1, 5);
-  const concurrency = clampInt(body.concurrency, 3, 1, 5);
+  const concurrency = clampInt(body.concurrency, 1, 1, 5);
   const stream = body.stream === true;
   const accept = request.headers.get('accept') ?? '';
   const wantsStream = accept.includes('application/x-ndjson') || request.nextUrl.searchParams.get('stream') === '1';
@@ -202,6 +227,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const details = new Map<string, BenchmarkRoundResult[]>(models.map((model) => [model, []]));
   let cursor = 0;
   let completed = 0;
+  let nextRequestAt = 0;
+
+  async function waitForRequestSlot() {
+    const now = Date.now();
+    const wait = Math.max(0, nextRequestAt - now);
+    nextRequestAt = Math.max(now, nextRequestAt) + REQUEST_DELAY_MS;
+    if (wait > 0) await sleep(wait);
+  }
 
   async function runAll(
     onRound?: (event: { model: string; round: number; total_rounds: number; success: boolean; duration_ms: number; ttfb_ms?: number }) => void,
@@ -216,9 +249,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         const model = models[index];
         const modelDetails = details.get(model)!;
         for (let round = 1; round <= rounds; round += 1) {
-          const result = stream
-            ? await runStreamRound(target, model)
-            : await runNonStreamRound(target, model);
+          await waitForRequestSlot();
+          const result = await runRoundWithRetry(target, model, stream);
           const detail = { ...result, round };
           modelDetails.push(detail);
           onRound?.({
