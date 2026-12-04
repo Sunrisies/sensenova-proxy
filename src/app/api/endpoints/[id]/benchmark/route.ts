@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getEndpoint } from '@/lib/db';
+import { addLog, getEndpoint } from '@/lib/db';
+import { emitLog } from '@/lib/proxy';
 import { getEndpointPlanModelIds } from '@/lib/quota';
 import {
   rankBenchmarkResults,
@@ -27,6 +28,21 @@ function failure(status: number | undefined, error: string, started: number, ttf
   return { round: 0, success: false, duration_ms: Date.now() - started, ttfb_ms: ttfb, status, error };
 }
 
+function usageFields(usage: Record<string, unknown> | undefined) {
+  const promptDetails = usage?.prompt_tokens_details as Record<string, unknown> | undefined;
+  const completionDetails = usage?.completion_tokens_details as Record<string, unknown> | undefined;
+  const numberValue = (direct: unknown, nested: unknown) =>
+    typeof direct === 'number' ? direct : typeof nested === 'number' ? nested : undefined;
+  return {
+    prompt_tokens: numberValue(usage?.prompt_tokens, undefined),
+    completion_tokens: numberValue(usage?.completion_tokens, undefined),
+    total_tokens: numberValue(usage?.total_tokens, undefined),
+    cached_tokens: numberValue(usage?.cached_tokens, promptDetails?.cached_tokens),
+    reasoning_tokens: numberValue(usage?.reasoning_tokens, completionDetails?.reasoning_tokens),
+    audio_tokens: numberValue(usage?.audio_tokens, promptDetails?.audio_tokens),
+  };
+}
+
 async function runNonStreamRound(endpoint: { url: string; api_key: string }, model: string): Promise<Omit<BenchmarkRoundResult, 'round'>> {
   const started = Date.now();
   const controller = new AbortController();
@@ -46,13 +62,16 @@ async function runNonStreamRound(endpoint: { url: string; api_key: string }, mod
       const text = await response.text().catch(() => '');
       return failure(response.status, `HTTP ${response.status}: ${text.slice(0, 300)}`, started);
     }
-    const data = await response.json() as { choices?: { message?: { content?: string; reasoning_content?: string } }[] };
+    const data = await response.json() as {
+      choices?: { message?: { content?: string; reasoning_content?: string } }[];
+      usage?: Record<string, unknown>;
+    };
     const message = data.choices?.[0]?.message;
     const content = message?.content || message?.reasoning_content || '';
     const duration = Date.now() - started;
     return content.trim()
-      ? { success: true, duration_ms: duration, status: response.status }
-      : { success: false, duration_ms: duration, status: response.status, error: 'Empty response content' };
+      ? { success: true, duration_ms: duration, status: response.status, ...usageFields(data.usage) }
+      : { success: false, duration_ms: duration, status: response.status, error: 'Empty response content', ...usageFields(data.usage) };
   } catch (error) {
     return failure(undefined, error instanceof Error ? error.message : 'Request failed', started);
   } finally {
@@ -89,6 +108,7 @@ async function runStreamRound(endpoint: { url: string; api_key: string }, model:
     let buffer = '';
     let content = '';
     let finished = false;
+    let usage: Record<string, unknown> | undefined;
 
     const consume = (line: string) => {
       if (!line.startsWith('data:')) return;
@@ -100,7 +120,9 @@ async function runStreamRound(endpoint: { url: string; api_key: string }, model:
       try {
         const event = JSON.parse(raw) as {
           choices?: { delta?: { content?: unknown; reasoning_content?: unknown } }[];
+          usage?: Record<string, unknown>;
         };
+        if (event.usage) usage = event.usage;
         const delta = event.choices?.[0]?.delta;
         const text = typeof delta?.content === 'string'
           ? delta.content
@@ -129,8 +151,8 @@ async function runStreamRound(endpoint: { url: string; api_key: string }, model:
 
     const duration = Date.now() - started;
     return content.trim()
-      ? { success: true, duration_ms: duration, ttfb_ms: ttfb, status: response.status }
-      : { success: false, duration_ms: duration, ttfb_ms: ttfb, status: response.status, error: 'Empty response content' };
+      ? { success: true, duration_ms: duration, ttfb_ms: ttfb, status: response.status, ...usageFields(usage) }
+      : { success: false, duration_ms: duration, ttfb_ms: ttfb, status: response.status, error: 'Empty response content', ...usageFields(usage) };
   } catch (error) {
     return failure(undefined, error instanceof Error ? error.message : 'Request failed', started, ttfb);
   } finally {
@@ -172,6 +194,41 @@ async function listEndpointModels(endpoint: { url: string; api_key: string }): P
   return list
     .map((model) => (typeof model.id === 'string' ? model.id : typeof model.name === 'string' ? model.name : ''))
     .filter(Boolean);
+}
+
+async function saveBenchmarkLog(
+  target: { id: string; name: string },
+  model: string,
+  stream: boolean,
+  detail: BenchmarkRoundResult,
+) {
+  const log = {
+    endpoint_id: target.id,
+    endpoint_name: target.name,
+    method: 'POST',
+    path: 'benchmark',
+    status: detail.status ?? 0,
+    duration: Math.max(0, Math.round(detail.duration_ms)),
+    success: detail.success,
+    switched: false,
+    error: detail.error?.slice(0, 2000),
+    model,
+    stream,
+    first_byte_ms: detail.ttfb_ms,
+    prompt_tokens: detail.prompt_tokens,
+    completion_tokens: detail.completion_tokens,
+    total_tokens: detail.total_tokens,
+    cached_tokens: detail.cached_tokens,
+    reasoning_tokens: detail.reasoning_tokens,
+    audio_tokens: detail.audio_tokens,
+    is_test: true,
+  };
+  try {
+    await addLog(log as Parameters<typeof addLog>[0]);
+    emitLog({ ...log, created_at: Math.floor(Date.now() / 1000) });
+  } catch (error) {
+    console.warn('[BENCHMARK] write log failed:', error);
+  }
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -253,6 +310,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           const result = await runRoundWithRetry(target, model, stream);
           const detail = { ...result, round };
           modelDetails.push(detail);
+          await saveBenchmarkLog(target, model, stream, detail);
           onRound?.({
             model,
             round,

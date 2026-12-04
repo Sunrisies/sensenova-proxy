@@ -5,6 +5,12 @@ export interface BenchmarkRoundResult {
   ttfb_ms?: number;
   status?: number;
   error?: string;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  cached_tokens?: number;
+  reasoning_tokens?: number;
+  audio_tokens?: number;
 }
 
 export interface BenchmarkModelSummary {
