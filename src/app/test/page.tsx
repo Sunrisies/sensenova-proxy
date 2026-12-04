@@ -305,7 +305,7 @@ export default function TestPage() {
         body: JSON.stringify({
           models: models.map((item) => item.id),
           rounds: 1,
-          concurrency: 2,
+          concurrency: 1,
           stream: streamMode,
         }),
       });
@@ -366,7 +366,7 @@ export default function TestPage() {
               endpoint_id: selectedEndpoint,
               endpoint_name: endpointName,
               rounds: 1,
-              concurrency: 3,
+              concurrency: 1,
               stream: streamMode,
               model_count: event.total ?? 0,
               models: [],
@@ -383,7 +383,7 @@ export default function TestPage() {
               endpoint_id: event.endpoint_id ?? selectedEndpoint,
               endpoint_name: event.endpoint_name ?? endpointName,
               rounds: event.rounds ?? 1,
-              concurrency: event.concurrency ?? 3,
+              concurrency: event.concurrency ?? 1,
               stream: event.stream ?? streamMode,
               model_count: event.model_count ?? event.models.length,
               models: event.models,
