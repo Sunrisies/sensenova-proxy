@@ -4,7 +4,9 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ScrollText } from "lucide-react";
+import { ChevronDown, ChevronRight, ScrollText } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { toast } from "sonner";
 import {
   Table,
   TableBody,
@@ -52,6 +54,13 @@ interface LogEntry {
   created_at: number;
   attempts?: { endpoint_name: string; status: number; success: boolean; error?: string }[];
   is_test?: boolean;
+  has_request_body?: boolean;
+}
+
+interface RequestBodyDetail {
+  request_body: string;
+  request_bytes?: number;
+  request_truncated: boolean;
 }
 
 interface LogsResponse {
@@ -75,6 +84,9 @@ function LogsView() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [connected, setConnected] = useState(false);
   const [total, setTotal] = useState(0);
+  const [captureEnabled, setCaptureEnabled] = useState<boolean | null>(null);
+  const [captureSource, setCaptureSource] = useState<"env" | "app_meta" | null>(null);
+  const [captureSaving, setCaptureSaving] = useState(false);
   const pageSize = 20;
 
   // 页码由 URL 驱动，刷新/分享后保留
@@ -104,6 +116,36 @@ function LogsView() {
   useEffect(() => {
     pageRef.current = page;
   }, [page]);
+
+  useEffect(() => {
+    fetch("/api/settings/capture")
+      .then((res) => res.json())
+      .then((data) => {
+        setCaptureEnabled(Boolean(data.enabled));
+        setCaptureSource(data.source === "env" ? "env" : "app_meta");
+      })
+      .catch(() => setCaptureEnabled(null));
+  }, []);
+
+  async function toggleCapture(enabled: boolean) {
+    setCaptureSaving(true);
+    try {
+      const res = await fetch("/api/settings/capture", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "保存失败");
+      setCaptureEnabled(Boolean(data.enabled));
+      setCaptureSource(data.source === "env" ? "env" : "app_meta");
+      toast.success(enabled ? "已开启请求正文采集" : "已关闭请求正文采集");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setCaptureSaving(false);
+    }
+  }
 
   // 页码变化时拉取对应页数据
   useEffect(() => {
@@ -144,6 +186,22 @@ function LogsView() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">实时日志</h1>
         <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+          <label
+            className="flex items-center gap-2 text-xs text-muted-foreground"
+            title={
+              captureSource === "env"
+                ? "由环境变量 LOG_CAPTURE_BODY 控制"
+                : "开启后会保存请求正文，可能包含用户数据；默认关闭"
+            }
+          >
+            <Switch
+              checked={captureEnabled ?? false}
+              disabled={captureEnabled === null || captureSaving || captureSource === "env"}
+              onCheckedChange={toggleCapture}
+              aria-label="采集请求正文"
+            />
+            采集请求正文
+          </label>
           <Badge variant="outline" className={connected ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300"}>
             {connected ? "已连接" : "未连接"}
           </Badge>
@@ -174,6 +232,7 @@ function LogsView() {
                     <TableHead>端点</TableHead>
                     <TableHead>IP</TableHead>
                     <TableHead>类型</TableHead>
+                    <TableHead>正文</TableHead>
                     <TableHead>Token</TableHead>
                     <TableHead>费用</TableHead>
                     <TableHead>延迟</TableHead>
@@ -243,7 +302,29 @@ function formatLatency(log: LogEntry) {
 }
 
 function LogRow({ log }: { log: LogEntry }) {
-  const hasDetail = Boolean(log.error || (log.attempts && log.attempts.length > 1));
+  const [bodyOpen, setBodyOpen] = useState(false);
+  const [body, setBody] = useState<RequestBodyDetail | null>(null);
+  const [bodyLoading, setBodyLoading] = useState(false);
+  const [bodyError, setBodyError] = useState<string | null>(null);
+  const hasDetail = Boolean(log.error || (log.attempts && log.attempts.length > 1) || bodyOpen);
+
+  async function toggleBody() {
+    const next = !bodyOpen;
+    setBodyOpen(next);
+    if (!next || body || bodyLoading) return;
+    setBodyLoading(true);
+    setBodyError(null);
+    try {
+      const res = await fetch(`/api/logs/${log.id}/body`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "读取正文失败");
+      setBody(data as RequestBodyDetail);
+    } catch (error) {
+      setBodyError(error instanceof Error ? error.message : "读取正文失败");
+    } finally {
+      setBodyLoading(false);
+    }
+  }
 
   return (
     <>
@@ -276,6 +357,20 @@ function LogRow({ log }: { log: LogEntry }) {
             {log.is_test && <Badge variant="outline" className="border-sky-200 dark:border-sky-500/30 text-sky-600 dark:text-sky-400">测试</Badge>}
           </div>
         </TableCell>
+        <TableCell>
+          {log.has_request_body ? (
+            <button
+              type="button"
+              onClick={toggleBody}
+              className="inline-flex items-center gap-1 text-xs text-sky-600 hover:underline dark:text-sky-400"
+            >
+              {bodyOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              查看正文
+            </button>
+          ) : (
+            <span className="text-xs text-muted-foreground">-</span>
+          )}
+        </TableCell>
         <TableCell className="text-muted-foreground">{formatTokens(log)}</TableCell>
         <TableCell className="text-muted-foreground">{log.cost != null ? `$${log.cost.toFixed(6)}` : "-"}</TableCell>
         <TableCell className="text-muted-foreground">{formatLatency(log)}</TableCell>
@@ -283,7 +378,7 @@ function LogRow({ log }: { log: LogEntry }) {
       </TableRow>
       {hasDetail && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={10} className="whitespace-normal pt-0 text-xs">
+          <TableCell colSpan={11} className="whitespace-normal pt-0 text-xs">
             {log.error && (
               <div className="text-destructive" title={log.error}>{log.error}</div>
             )}
@@ -294,6 +389,24 @@ function LogRow({ log }: { log: LogEntry }) {
                     {index > 0 ? " → " : ""}{attempt.endpoint_name} ({attempt.status || "网络错误"})
                   </span>
                 ))}
+              </div>
+            )}
+            {bodyOpen && (
+              <div className="mt-2 space-y-1">
+                {bodyLoading && <div className="text-muted-foreground">加载正文...</div>}
+                {bodyError && <div className="text-destructive">{bodyError}</div>}
+                {body && (
+                  <>
+                    <div className="text-muted-foreground">
+                      请求正文
+                      {body.request_bytes != null ? ` · ${body.request_bytes} bytes` : ""}
+                      {body.request_truncated ? " · 已截断（上限 256 KiB）" : ""}
+                    </div>
+                    <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-5">
+                      {body.request_body}
+                    </pre>
+                  </>
+                )}
               </div>
             )}
           </TableCell>

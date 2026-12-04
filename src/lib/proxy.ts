@@ -1,8 +1,9 @@
-import { getHealthyEndpoints, getAvailableEndpoints, getProxyKeyByHash, markUnhealthy, markHealthy, markRateLimited, addLog, addRequestAttempt, updateRequestAttempt } from './db';
+import { getHealthyEndpoints, getAvailableEndpoints, getProxyKeyByHash, markUnhealthy, markHealthy, markRateLimited, addLog, addRequestAttempt, updateRequestAttempt, getCaptureConfig } from './db';
 import { v4 as uuidv4 } from 'uuid';
 import { estimatePromptTokens, usageWithFallback } from './tokens';
 import { acquireConcurrency, hashProxyKey } from './proxy-access';
 import { getEndpointPlanModelIds } from './quota';
+import { captureRequestBody } from './capture';
 
 const REQUEST_TIMEOUT = Number(process.env.PROXY_REQUEST_TIMEOUT_MS || 120000);
 const STREAM_IDLE_TIMEOUT = Number(process.env.PROXY_STREAM_IDLE_TIMEOUT_MS || 120000);
@@ -17,6 +18,26 @@ async function safeAddRequestAttempt(attempt: Parameters<typeof addRequestAttemp
     debugLog(`[PROXY] addRequestAttempt failed: ${e instanceof Error ? e.message : String(e)}`);
     return undefined;
   }
+}
+
+function captureFields(captured: ReturnType<typeof captureRequestBody> | null) {
+  if (!captured) return {};
+  return {
+    request_body: captured.request_body,
+    request_bytes: captured.request_bytes,
+    request_truncated: captured.request_truncated,
+  };
+}
+
+/** 正文只落库，不进入 emitLog/实时日志流。 */
+function stripCapture<T extends { request_body?: unknown; request_bytes?: unknown; request_truncated?: unknown }>(
+  log: T,
+): Omit<T, 'request_body' | 'request_bytes' | 'request_truncated'> {
+  const copy = { ...log };
+  delete copy.request_body;
+  delete copy.request_bytes;
+  delete copy.request_truncated;
+  return copy;
 }
 
 type LogListener = (log: unknown) => void;
@@ -70,6 +91,14 @@ export async function proxyRequest(
   let body: ArrayBuffer | null = null;
   if (method !== 'GET' && method !== 'HEAD') {
     body = await request.arrayBuffer();
+  }
+
+  let capturedRequest: ReturnType<typeof captureRequestBody> | null = null;
+  if (body) {
+    const captureConfig = await getCaptureConfig();
+    if (captureConfig.enabled) {
+      capturedRequest = captureRequestBody(body, request.headers.get('content-type'));
+    }
   }
 
   const headers = new Headers();
@@ -264,6 +293,7 @@ export async function proxyRequest(
         model: requestInfo.model,
         stream: requestInfo.stream,
         client_ip: clientIp,
+        ...captureFields(capturedRequest),
       };
 
       const responseHeaders = new Headers(response.headers);
@@ -350,7 +380,7 @@ export async function proxyRequest(
           } catch (logError) {
             debugLog(`[PROXY] addLog failed: ${logError instanceof Error ? logError.message : String(logError)}`);
           }
-          emitLog({ ...completed, created_at: Math.floor(Date.now() / 1000) });
+          emitLog({ ...stripCapture(completed), created_at: Math.floor(Date.now() / 1000) });
           if (error && attemptId) {
             try {
               await updateRequestAttempt(attemptId, { status, success: false, error, duration: completed.duration });
@@ -433,7 +463,7 @@ export async function proxyRequest(
       } catch (logError) {
         debugLog(`[PROXY] addLog failed: ${logError instanceof Error ? logError.message : String(logError)}`);
       }
-      emitLog({ ...logEntry, created_at: Math.floor(Date.now() / 1000) });
+      emitLog({ ...stripCapture(logEntry), created_at: Math.floor(Date.now() / 1000) });
       releaseConcurrency?.();
 
       return new Response(response.body, {
@@ -469,13 +499,14 @@ export async function proxyRequest(
     switch_chain: switchChain.join(' -> '),
     model: requestInfo.model,
     stream: requestInfo.stream,
+    ...captureFields(capturedRequest),
   };
   try {
     await addLog(logEntry);
   } catch (logError) {
     debugLog(`[PROXY] addLog failed: ${logError instanceof Error ? logError.message : String(logError)}`);
   }
-  emitLog({ ...logEntry, created_at: Math.floor(Date.now() / 1000) });
+  emitLog({ ...stripCapture(logEntry), created_at: Math.floor(Date.now() / 1000) });
 
   return new Response(JSON.stringify({ error: 'All endpoints failed' }), {
     status: 503,

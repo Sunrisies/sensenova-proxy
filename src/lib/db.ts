@@ -1,12 +1,19 @@
 import mysql from 'mysql2/promise';
 import { v4 as uuidv4 } from 'uuid';
 import { encryptSecret, decryptSecret } from './crypto';
+import { parseCaptureEnv } from './capture';
 
 let pool: mysql.Pool | null = null;
 let initPromise: Promise<void> | null = null;
 
 const LOG_RETENTION_DAYS = Number(process.env.LOG_RETENTION_DAYS || 30);
+const BODY_RETENTION_DAYS = Number(process.env.BODY_RETENTION_DAYS || 7);
 const LOG_CLEANUP_INTERVAL_MS = Number(process.env.LOG_CLEANUP_INTERVAL_MS || 6 * 60 * 60 * 1000);
+const CAPTURE_CACHE_MS = 5000;
+let captureCache: { enabled: boolean; source: CaptureSource; at: number } | null = null;
+
+export type CaptureSource = 'env' | 'app_meta';
+export interface CaptureConfig { enabled: boolean; source: CaptureSource }
 
 async function cleanupOldLogs(): Promise<void> {
   if (!pool) return;
@@ -14,10 +21,13 @@ async function cleanupOldLogs(): Promise<void> {
     // 先把已完成的自然日聚合进 usage_daily, 再清理原始日志, 保证历史统计不丢
     await rollupUsage();
     const cutoff = Math.floor(Date.now() / 1000) - LOG_RETENTION_DAYS * 86400;
+    const bodyCutoff = Math.floor(Date.now() / 1000) - BODY_RETENTION_DAYS * 86400;
+    // 正文保留期更短：先清正文，日志行仍按 LOG_RETENTION_DAYS 保留
+    const [bodies] = await pool.query('DELETE FROM request_bodies WHERE created_at < ?', [bodyCutoff]);
     const [logs] = await pool.query('DELETE FROM request_logs WHERE created_at < ?', [cutoff]);
     const [attempts] = await pool.query('DELETE FROM request_attempts WHERE created_at < ?', [cutoff]);
     const [logins] = await pool.query('DELETE FROM login_attempts WHERE updated_at < ?', [cutoff]);
-    const affected = Number((logs as mysql.ResultSetHeader).affectedRows) + Number((attempts as mysql.ResultSetHeader).affectedRows) + Number((logins as mysql.ResultSetHeader).affectedRows);
+    const affected = Number((bodies as mysql.ResultSetHeader).affectedRows) + Number((logs as mysql.ResultSetHeader).affectedRows) + Number((attempts as mysql.ResultSetHeader).affectedRows) + Number((logins as mysql.ResultSetHeader).affectedRows);
     if (affected > 0) console.log(`[DB] retention cleanup: removed ${affected} old rows (cutoff ${cutoff})`);
   } catch (e) {
     console.warn('[DB] retention cleanup failed:', e);
@@ -39,6 +49,31 @@ async function setMeta(key: string, value: string): Promise<void> {
     'INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)',
     [key, value, Math.floor(Date.now() / 1000)]
   );
+}
+
+/** 正文采集开关：env 显式设置优先；否则读 app_meta，并做 5 秒缓存。 */
+export async function getCaptureConfig(force = false): Promise<CaptureConfig> {
+  const envValue = parseCaptureEnv(process.env.LOG_CAPTURE_BODY);
+  if (envValue !== null) return { enabled: envValue, source: 'env' };
+
+  const now = Date.now();
+  if (!force && captureCache && now - captureCache.at < CAPTURE_CACHE_MS) {
+    return { enabled: captureCache.enabled, source: captureCache.source };
+  }
+
+  try {
+    const value = await getMeta('capture_request_body');
+    const enabled = value === '1';
+    captureCache = { enabled, source: 'app_meta', at: now };
+    return { enabled, source: 'app_meta' };
+  } catch {
+    return { enabled: false, source: 'app_meta' };
+  }
+}
+
+export async function setCaptureEnabled(enabled: boolean): Promise<void> {
+  await setMeta('capture_request_body', enabled ? '1' : '0');
+  captureCache = null;
 }
 
 async function rollupUsage(): Promise<void> {
@@ -241,6 +276,21 @@ async function initializePool(): Promise<void> {
       is_test TINYINT(1) DEFAULT 0,
       created_at INT NOT NULL,
       FOREIGN KEY (endpoint_id) REFERENCES endpoints(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await p.query(`
+    CREATE TABLE IF NOT EXISTS request_bodies (
+      log_id VARCHAR(36) PRIMARY KEY,
+      request_body MEDIUMTEXT NULL,
+      request_bytes INT NULL,
+      request_truncated TINYINT(1) DEFAULT 0,
+      response_body MEDIUMTEXT NULL,
+      response_bytes INT NULL,
+      response_truncated TINYINT(1) DEFAULT 0,
+      created_at INT NOT NULL,
+      KEY idx_request_bodies_created_at (created_at),
+      FOREIGN KEY (log_id) REFERENCES request_logs(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
@@ -535,7 +585,20 @@ export interface RequestLog {
   cost?: number;
   switch_chain?: string;
   is_test?: boolean;
+  has_request_body?: boolean;
   created_at: number;
+}
+
+export type RequestBodyCapture = {
+  request_body?: string | null;
+  request_bytes?: number | null;
+  request_truncated?: boolean;
+};
+
+export interface RequestBodyDetail {
+  request_body: string;
+  request_bytes?: number;
+  request_truncated: boolean;
 }
 
 export interface RequestAttempt {
@@ -741,7 +804,7 @@ export async function markUnhealthy(id: string): Promise<void> {
   );
 }
 
-export async function addLog(log: Omit<RequestLog, 'id' | 'created_at'>): Promise<string> {
+export async function addLog(log: Omit<RequestLog, 'id' | 'created_at'> & RequestBodyCapture): Promise<string> {
   const db = await getDb();
   const id = uuidv4();
   const now = Math.floor(Date.now() / 1000);
@@ -761,6 +824,20 @@ export async function addLog(log: Omit<RequestLog, 'id' | 'created_at'>): Promis
       log.cost ?? null, log.switch_chain ?? null, log.is_test ? 1 : 0, now,
     ]
   );
+
+  if (log.request_body != null || log.request_bytes != null) {
+    try {
+      await db.query(
+        `INSERT INTO request_bodies (log_id, request_body, request_bytes, request_truncated, created_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE request_body = VALUES(request_body), request_bytes = VALUES(request_bytes), request_truncated = VALUES(request_truncated)`,
+        [id, log.request_body ?? null, log.request_bytes ?? null, log.request_truncated ? 1 : 0, now]
+      );
+    } catch (error) {
+      console.warn('[DB] request body capture failed:', error);
+    }
+  }
+
   return id;
 }
 
@@ -852,7 +929,10 @@ export async function getLogs(page: number, pageSize: number): Promise<{ logs: R
   const [countRows] = await db.query('SELECT COUNT(*) AS count FROM request_logs');
   const total = Number((countRows as Record<string, unknown>[])[0].count);
   const [rows] = await db.query(
-    'SELECT * FROM request_logs ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?',
+    `SELECT r.*, (rb.request_body IS NOT NULL) AS has_request_body
+     FROM request_logs r
+     LEFT JOIN request_bodies rb ON rb.log_id = r.id
+     ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`,
     [pageSize, (page - 1) * pageSize]
   );
   const logs = (rows as Record<string, unknown>[]).map(r => ({
@@ -884,9 +964,25 @@ export async function getLogs(page: number, pageSize: number): Promise<{ logs: R
     cost: r.cost ? Number(r.cost) : undefined,
     switch_chain: r.switch_chain ? String(r.switch_chain) : undefined,
     is_test: Boolean(r.is_test),
+    has_request_body: Boolean(r.has_request_body),
     created_at: Number(r.created_at),
   }));
   return { logs, total };
+}
+
+export async function getRequestBody(logId: string): Promise<RequestBodyDetail | null> {
+  const db = await getDb();
+  const [rows] = await db.query(
+    'SELECT request_body, request_bytes, request_truncated FROM request_bodies WHERE log_id = ?',
+    [logId]
+  );
+  const row = (rows as Record<string, unknown>[])[0];
+  if (!row || row.request_body == null) return null;
+  return {
+    request_body: String(row.request_body),
+    request_bytes: row.request_bytes != null ? Number(row.request_bytes) : undefined,
+    request_truncated: Boolean(row.request_truncated),
+  };
 }
 
 export interface UsageStatsFilters {
