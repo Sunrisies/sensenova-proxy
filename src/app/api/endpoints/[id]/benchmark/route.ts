@@ -4,6 +4,7 @@ import { getEndpointPlanModelIds } from '@/lib/quota';
 import {
   rankBenchmarkResults,
   summarizeBenchmarkModel,
+  type BenchmarkModelSummary,
   type BenchmarkRoundResult,
 } from '@/lib/benchmark';
 
@@ -35,7 +36,7 @@ async function runNonStreamRound(endpoint: { url: string; api_key: string }, mod
       body: JSON.stringify({
         model,
         messages: [{ role: 'user', content: TEST_MESSAGE }],
-        max_tokens: 16,
+        max_tokens: 128,
       }),
       signal: controller.signal,
     });
@@ -43,8 +44,9 @@ async function runNonStreamRound(endpoint: { url: string; api_key: string }, mod
       const text = await response.text().catch(() => '');
       return failure(response.status, `HTTP ${response.status}: ${text.slice(0, 300)}`, started);
     }
-    const data = await response.json() as { choices?: { message?: { content?: string } }[] };
-    const content = data.choices?.[0]?.message?.content ?? '';
+    const data = await response.json() as { choices?: { message?: { content?: string; reasoning_content?: string } }[] };
+    const message = data.choices?.[0]?.message;
+    const content = message?.content || message?.reasoning_content || '';
     const duration = Date.now() - started;
     return content.trim()
       ? { success: true, duration_ms: duration, status: response.status }
@@ -68,7 +70,7 @@ async function runStreamRound(endpoint: { url: string; api_key: string }, model:
       body: JSON.stringify({
         model,
         messages: [{ role: 'user', content: TEST_MESSAGE }],
-        max_tokens: 16,
+        max_tokens: 128,
         stream: true,
         stream_options: { include_usage: true },
       }),
@@ -94,11 +96,18 @@ async function runStreamRound(endpoint: { url: string; api_key: string }, model:
         return;
       }
       try {
-        const event = JSON.parse(raw) as { choices?: { delta?: { content?: unknown } }[] };
-        const delta = event.choices?.[0]?.delta?.content;
-        if (typeof delta === 'string') {
+        const event = JSON.parse(raw) as {
+          choices?: { delta?: { content?: unknown; reasoning_content?: unknown } }[];
+        };
+        const delta = event.choices?.[0]?.delta;
+        const text = typeof delta?.content === 'string'
+          ? delta.content
+          : typeof delta?.reasoning_content === 'string'
+            ? delta.reasoning_content
+            : '';
+        if (text) {
           if (ttfb === undefined) ttfb = Date.now() - started;
-          content += delta;
+          content += text;
         }
       } catch {
         // Ignore partial/non-JSON SSE comments.
@@ -155,6 +164,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const rounds = clampInt(body.rounds, 1, 1, 5);
   const concurrency = clampInt(body.concurrency, 3, 1, 5);
   const stream = body.stream === true;
+  const accept = request.headers.get('accept') ?? '';
+  const wantsStream = accept.includes('application/x-ndjson') || request.nextUrl.searchParams.get('stream') === '1';
 
   let models: string[];
   if (Array.isArray(body.models)) {
@@ -173,15 +184,83 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   const planModelIds = await getEndpointPlanModelIds(target);
-  models = [...new Set(models)].filter((model) => !SKIP_MODELS.has(model));
-  if (planModelIds) models = models.filter((model) => planModelIds.includes(model));
-  models = models.slice(0, 50);
+  const unfilteredModels = [...new Set(models)].filter((model) => !SKIP_MODELS.has(model));
+  // 配额池过滤只作为“优先范围”；如果过滤后为空，回退到端点实际模型，
+  // 否则会出现“单模型能测、一键却提示没有模型”的情况。
+  const filteredModels = planModelIds
+    ? unfilteredModels.filter((model) => planModelIds.includes(model))
+    : unfilteredModels;
+  models = (filteredModels.length > 0 ? filteredModels : unfilteredModels).slice(0, 50);
 
   if (models.length === 0) {
     return NextResponse.json(
-      { error: '没有可测试的模型：模型列表为空，或都被配额池/跳过列表过滤' },
+      { error: '没有可测试的模型：模型列表为空，或都不可用' },
       { status: 400 },
     );
+  }
+
+  const details = new Map<string, BenchmarkRoundResult[]>(models.map((model) => [model, []]));
+  let cursor = 0;
+  let completed = 0;
+
+  async function runAll(
+    onRound?: (event: { model: string; round: number; total_rounds: number; success: boolean; duration_ms: number; ttfb_ms?: number }) => void,
+    onModel?: (event: { model: BenchmarkModelSummary; completed: number; total: number }) => void,
+  ) {
+    cursor = 0;
+    completed = 0;
+    async function worker() {
+      while (true) {
+        const index = cursor++;
+        if (index >= models.length) return;
+        const model = models[index];
+        const modelDetails = details.get(model)!;
+        for (let round = 1; round <= rounds; round += 1) {
+          const result = stream
+            ? await runStreamRound(target, model)
+            : await runNonStreamRound(target, model);
+          const detail = { ...result, round };
+          modelDetails.push(detail);
+          onRound?.({
+            model,
+            round,
+            total_rounds: rounds,
+            success: detail.success,
+            duration_ms: detail.duration_ms,
+            ttfb_ms: detail.ttfb_ms,
+          });
+        }
+        completed += 1;
+        onModel?.({
+          model: summarizeBenchmarkModel(model, modelDetails),
+          completed,
+          total: models.length,
+        });
+      }
+    }
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, models.length) }, () => worker()),
+    );
+  }
+
+  console.log(`[BENCHMARK] endpoint=${target.name} models=${models.length} rounds=${rounds} concurrency=${concurrency} stream=${stream} compat=${!wantsStream}`);
+
+  if (!wantsStream) {
+    await runAll();
+    const results = rankBenchmarkResults(
+      models.map((model) => summarizeBenchmarkModel(model, details.get(model) ?? [])),
+    );
+    const failed = results.filter((result) => result.success_rate < 1).length;
+    console.log(`[BENCHMARK] done endpoint=${target.name} models=${models.length} failed=${failed}`);
+    return NextResponse.json({
+      endpoint_id: target.id,
+      endpoint_name: target.name,
+      rounds,
+      concurrency,
+      stream,
+      model_count: models.length,
+      models: results,
+    });
   }
 
   const encoder = new TextEncoder();
@@ -193,8 +272,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const send = (event: unknown) => {
         if (cancelled) return;
         try {
-          controller.enqueue(encoder.encode(`${JSON.stringify(event)}
-`));
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
         } catch {
           cancelled = true;
         }
@@ -210,52 +288,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         total: models.length,
       });
 
-      const details = new Map<string, BenchmarkRoundResult[]>(models.map((model) => [model, []]));
-      let cursor = 0;
-      let completed = 0;
-
-      async function worker() {
-        while (true) {
-          const index = cursor++;
-          if (index >= models.length || cancelled) return;
-          const model = models[index];
-          const modelDetails = details.get(model)!;
-          for (let round = 1; round <= rounds; round += 1) {
-            if (cancelled) return;
-            const result = stream
-              ? await runStreamRound(target, model)
-              : await runNonStreamRound(target, model);
-            const detail = { ...result, round };
-            modelDetails.push(detail);
-            send({
-              type: 'round',
-              model,
-              round,
-              total_rounds: rounds,
-              success: detail.success,
-              duration_ms: detail.duration_ms,
-              ttfb_ms: detail.ttfb_ms,
-            });
-          }
-          if (cancelled) return;
-          completed += 1;
-          send({
-            type: 'model',
-            model: summarizeBenchmarkModel(model, modelDetails),
-            completed,
-            total: models.length,
-          });
-        }
-      }
-
       try {
-        await Promise.all(
-          Array.from({ length: Math.min(concurrency, models.length) }, () => worker()),
+        await runAll(
+          (event) => send({ type: 'round', ...event }),
+          (event) => send({ type: 'model', ...event }),
         );
         if (cancelled) return;
         const results = rankBenchmarkResults(
           models.map((model) => summarizeBenchmarkModel(model, details.get(model) ?? [])),
         );
+        const failed = results.filter((result) => result.success_rate < 1).length;
+        console.log(`[BENCHMARK] done endpoint=${target.name} models=${models.length} failed=${failed}`);
         send({
           type: 'done',
           endpoint_id: target.id,

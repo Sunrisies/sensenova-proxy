@@ -302,7 +302,12 @@ export default function TestPage() {
       const res = await fetch(`/api/endpoints/${selectedEndpoint}/benchmark`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-        body: JSON.stringify({ rounds: 1, concurrency: 3, stream: streamMode }),
+        body: JSON.stringify({
+          models: models.map((item) => item.id),
+          rounds: 1,
+          concurrency: 2,
+          stream: streamMode,
+        }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
