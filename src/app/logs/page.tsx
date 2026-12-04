@@ -4,7 +4,15 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ChevronDown, ChevronRight, ScrollText } from "lucide-react";
+import { Copy, ScrollText } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import {
@@ -61,6 +69,7 @@ interface RequestBodyDetail {
   request_body: string;
   request_bytes?: number;
   request_truncated: boolean;
+  limit_bytes?: number;
 }
 
 interface LogsResponse {
@@ -301,17 +310,23 @@ function formatLatency(log: LogEntry) {
   return `首字 ${(log.first_byte_ms / 1000).toFixed(2)}s / 总 ${total}`;
 }
 
+function formatBytes(value?: number) {
+  if (value == null) return "-";
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(value % (1024 * 1024) === 0 ? 0 : 1)} MiB`;
+  if (value >= 1024) return `${(value / 1024).toFixed(1)} KiB`;
+  return `${value} B`;
+}
+
 function LogRow({ log }: { log: LogEntry }) {
   const [bodyOpen, setBodyOpen] = useState(false);
   const [body, setBody] = useState<RequestBodyDetail | null>(null);
   const [bodyLoading, setBodyLoading] = useState(false);
   const [bodyError, setBodyError] = useState<string | null>(null);
-  const hasDetail = Boolean(log.error || (log.attempts && log.attempts.length > 1) || bodyOpen);
+  const hasDetail = Boolean(log.error || (log.attempts && log.attempts.length > 1));
 
-  async function toggleBody() {
-    const next = !bodyOpen;
-    setBodyOpen(next);
-    if (!next || body || bodyLoading) return;
+  async function openBody() {
+    setBodyOpen(true);
+    if (body || bodyLoading) return;
     setBodyLoading(true);
     setBodyError(null);
     try {
@@ -323,6 +338,16 @@ function LogRow({ log }: { log: LogEntry }) {
       setBodyError(error instanceof Error ? error.message : "读取正文失败");
     } finally {
       setBodyLoading(false);
+    }
+  }
+
+  async function copyBody() {
+    if (!body) return;
+    try {
+      await navigator.clipboard.writeText(body.request_body);
+      toast.success("已复制请求正文");
+    } catch {
+      toast.error("复制失败");
     }
   }
 
@@ -361,10 +386,9 @@ function LogRow({ log }: { log: LogEntry }) {
           {log.has_request_body ? (
             <button
               type="button"
-              onClick={toggleBody}
+              onClick={openBody}
               className="inline-flex items-center gap-1 text-xs text-sky-600 hover:underline dark:text-sky-400"
             >
-              {bodyOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
               查看正文
             </button>
           ) : (
@@ -391,27 +415,38 @@ function LogRow({ log }: { log: LogEntry }) {
                 ))}
               </div>
             )}
-            {bodyOpen && (
-              <div className="mt-2 space-y-1">
-                {bodyLoading && <div className="text-muted-foreground">加载正文...</div>}
-                {bodyError && <div className="text-destructive">{bodyError}</div>}
-                {body && (
-                  <>
-                    <div className="text-muted-foreground">
-                      请求正文
-                      {body.request_bytes != null ? ` · ${body.request_bytes} bytes` : ""}
-                      {body.request_truncated ? " · 已截断（上限 256 KiB）" : ""}
-                    </div>
-                    <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-5">
-                      {body.request_body}
-                    </pre>
-                  </>
-                )}
-              </div>
-            )}
           </TableCell>
         </TableRow>
       )}
+      <Dialog open={bodyOpen} onOpenChange={setBodyOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>请求正文</DialogTitle>
+            <DialogDescription>
+              {log.model ? `${log.model} · ` : ""}
+              {body?.request_bytes != null ? formatBytes(body.request_bytes) : ""}
+              {body?.request_truncated
+                ? ` · 已截断（上限 ${formatBytes(body.limit_bytes ?? 4 * 1024 * 1024)}）`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {bodyLoading && <div className="text-muted-foreground">加载正文...</div>}
+          {bodyError && <div className="text-destructive">{bodyError}</div>}
+          {body && (
+            <div className="space-y-2">
+              <div className="flex justify-end">
+                <Button size="sm" variant="outline" onClick={copyBody}>
+                  <Copy />
+                  复制正文
+                </Button>
+              </div>
+              <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/60 p-3 font-mono text-xs leading-5">
+                {body.request_body}
+              </pre>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

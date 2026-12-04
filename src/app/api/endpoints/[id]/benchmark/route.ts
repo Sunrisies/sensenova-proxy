@@ -10,7 +10,7 @@ import {
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-const REQUEST_TIMEOUT = Number(process.env.BENCHMARK_REQUEST_TIMEOUT_MS || process.env.PROXY_REQUEST_TIMEOUT_MS || 60000);
+const REQUEST_TIMEOUT = Number(process.env.BENCHMARK_REQUEST_TIMEOUT_MS || 20000);
 const TEST_MESSAGE = 'Reply with exactly: ok';
 const SKIP_MODELS = new Set(['sensenova-6.7-flash-lite']);
 
@@ -152,7 +152,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     concurrency?: unknown;
     stream?: unknown;
   };
-  const rounds = clampInt(body.rounds, 3, 1, 5);
+  const rounds = clampInt(body.rounds, 1, 1, 5);
   const concurrency = clampInt(body.concurrency, 3, 1, 5);
   const stream = body.stream === true;
 
@@ -184,39 +184,109 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     );
   }
 
-  const details = new Map<string, BenchmarkRoundResult[]>(models.map((model) => [model, []]));
-  let cursor = 0;
+  const encoder = new TextEncoder();
+  const startedAt = Date.now();
+  let cancelled = false;
 
-  async function worker() {
-    while (true) {
-      const index = cursor++;
-      if (index >= models.length) return;
-      const model = models[index];
-      const modelDetails = details.get(model)!;
-      for (let round = 1; round <= rounds; round += 1) {
-        const result = stream
-          ? await runStreamRound(target, model)
-          : await runNonStreamRound(target, model);
-        modelDetails.push({ ...result, round });
+  const streamResponse = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: unknown) => {
+        if (cancelled) return;
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}
+`));
+        } catch {
+          cancelled = true;
+        }
+      };
+
+      send({
+        type: 'start',
+        endpoint_id: target.id,
+        endpoint_name: target.name,
+        rounds,
+        concurrency,
+        stream,
+        total: models.length,
+      });
+
+      const details = new Map<string, BenchmarkRoundResult[]>(models.map((model) => [model, []]));
+      let cursor = 0;
+      let completed = 0;
+
+      async function worker() {
+        while (true) {
+          const index = cursor++;
+          if (index >= models.length || cancelled) return;
+          const model = models[index];
+          const modelDetails = details.get(model)!;
+          for (let round = 1; round <= rounds; round += 1) {
+            if (cancelled) return;
+            const result = stream
+              ? await runStreamRound(target, model)
+              : await runNonStreamRound(target, model);
+            const detail = { ...result, round };
+            modelDetails.push(detail);
+            send({
+              type: 'round',
+              model,
+              round,
+              total_rounds: rounds,
+              success: detail.success,
+              duration_ms: detail.duration_ms,
+              ttfb_ms: detail.ttfb_ms,
+            });
+          }
+          if (cancelled) return;
+          completed += 1;
+          send({
+            type: 'model',
+            model: summarizeBenchmarkModel(model, modelDetails),
+            completed,
+            total: models.length,
+          });
+        }
       }
-    }
-  }
 
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, models.length) }, () => worker()),
-  );
+      try {
+        await Promise.all(
+          Array.from({ length: Math.min(concurrency, models.length) }, () => worker()),
+        );
+        if (cancelled) return;
+        const results = rankBenchmarkResults(
+          models.map((model) => summarizeBenchmarkModel(model, details.get(model) ?? [])),
+        );
+        send({
+          type: 'done',
+          endpoint_id: target.id,
+          endpoint_name: target.name,
+          rounds,
+          concurrency,
+          stream,
+          model_count: models.length,
+          models: results,
+          elapsed_ms: Date.now() - startedAt,
+        });
+      } catch (error) {
+        send({ type: 'error', error: error instanceof Error ? error.message : '基准测试失败' });
+      } finally {
+        try {
+          controller.close();
+        } catch {
+          // Client already closed the stream.
+        }
+      }
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
 
-  const results = rankBenchmarkResults(
-    models.map((model) => summarizeBenchmarkModel(model, details.get(model) ?? [])),
-  );
-
-  return NextResponse.json({
-    endpoint_id: target.id,
-    endpoint_name: target.name,
-    rounds,
-    concurrency,
-    stream,
-    model_count: models.length,
-    models: results,
+  return new Response(streamResponse, {
+    headers: {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+    },
   });
 }

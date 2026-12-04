@@ -1,6 +1,8 @@
 import { test, expect } from "playwright/test";
 import { loginAsAdmin } from "./helpers";
 
+test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
 const log = {
   id: "log-1",
   endpoint_id: "ep-1",
@@ -56,6 +58,7 @@ test("日志列表只显示入口，点开才取请求正文", async ({ page }) 
         request_body: "{\"model\":\"demo-model\",\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}",
         request_bytes: 72,
         request_truncated: false,
+        limit_bytes: 4 * 1024 * 1024,
       }),
     });
   });
@@ -67,9 +70,16 @@ test("日志列表只显示入口，点开才取请求正文", async ({ page }) 
   expect(bodyGetCount).toBe(0);
 
   await page.getByRole("button", { name: "查看正文" }).click();
-  await expect(page.getByText("请求正文 · 72 bytes")).toBeVisible();
-  await expect(page.getByText("\"model\":\"demo-model\"")).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "请求正文" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("demo-model");
+  await expect(dialog).toContainText("72 B");
+  await expect(dialog.getByText("\"model\":\"demo-model\"")).toBeVisible();
   expect(bodyGetCount).toBe(1);
+
+  await dialog.getByRole("button", { name: "复制正文" }).click();
+  await expect(page.getByText("已复制请求正文")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("\"model\":\"demo-model\"");
 });
 
 test("采集开关调用 PUT 并反映新状态", async ({ page }) => {

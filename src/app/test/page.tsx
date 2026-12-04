@@ -32,6 +32,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
+import { rankBenchmarkResults } from "@/lib/benchmark";
 
 interface Endpoint {
   id: string;
@@ -83,6 +84,13 @@ interface BenchmarkResponse {
   model_count: number;
   models: BenchmarkModelResult[];
 }
+interface BenchmarkProgress {
+  total: number;
+  completed: number;
+  round: number;
+  totalRounds: number;
+  currentModel?: string;
+}
 interface TestRecord {
   id: string;
   endpointName: string;
@@ -116,6 +124,8 @@ export default function TestPage() {
   const [history, setHistory] = useState<TestRecord[]>([]);
   const [benchmarking, setBenchmarking] = useState(false);
   const [benchmark, setBenchmark] = useState<BenchmarkResponse | null>(null);
+  const [benchmarkProgress, setBenchmarkProgress] = useState<BenchmarkProgress | null>(null);
+  const [benchmarkElapsed, setBenchmarkElapsed] = useState(0);
   const outputRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -157,6 +167,13 @@ export default function TestPage() {
       active = false;
     };
   }, [selectedEndpoint]);
+
+  useEffect(() => {
+    if (!benchmarking) return;
+    const started = Date.now();
+    const timer = setInterval(() => setBenchmarkElapsed(Date.now() - started), 250);
+    return () => clearInterval(timer);
+  }, [benchmarking]);
 
   function updateRecord(id: string, patch: Partial<TestRecord>) {
     setHistory((prev) =>
@@ -278,20 +295,123 @@ export default function TestPage() {
   async function runBenchmark() {
     if (!selectedEndpoint) return toast.error("请选择端点");
     setBenchmarking(true);
+    setBenchmark(null);
+    setBenchmarkElapsed(0);
+    setBenchmarkProgress({ total: 0, completed: 0, round: 0, totalRounds: 1 });
     try {
       const res = await fetch(`/api/endpoints/${selectedEndpoint}/benchmark`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rounds: 3, concurrency: 3, stream: streamMode }),
+        headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+        body: JSON.stringify({ rounds: 1, concurrency: 3, stream: streamMode }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "基准测试失败");
-      setBenchmark(data as BenchmarkResponse);
-      toast.success(`完成：${data.model_count ?? data.models?.length ?? 0} 个模型`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      if (!res.body) throw new Error("响应没有内容");
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let done = false;
+      let summaryCount = 0;
+      const endpointName = endpoints.find((item) => item.id === selectedEndpoint)?.name ?? "";
+
+      const consume = (line: string) => {
+        if (!line.trim()) return;
+        const event = JSON.parse(line) as {
+          type?: string;
+          total?: number;
+          rounds?: number;
+          completed?: number;
+          model_count?: number;
+          round?: number;
+          total_rounds?: number;
+          model?: string | BenchmarkModelResult;
+          models?: BenchmarkModelResult[];
+          endpoint_id?: string;
+          endpoint_name?: string;
+          concurrency?: number;
+          stream?: boolean;
+          error?: string;
+        };
+        if (event.type === "start") {
+          setBenchmarkProgress({
+            total: event.total ?? 0,
+            completed: 0,
+            round: 0,
+            totalRounds: event.rounds ?? 1,
+          });
+        } else if (event.type === "round") {
+          setBenchmarkProgress((prev) => prev ? {
+            ...prev,
+            round: event.round ?? prev.round,
+            totalRounds: event.total_rounds ?? prev.totalRounds,
+            currentModel: typeof event.model === "string" ? event.model : prev.currentModel,
+          } : prev);
+        } else if (event.type === "model" && event.model && typeof event.model !== "string") {
+          const modelEvent = event.model;
+          setBenchmarkProgress((prev) => prev ? {
+            ...prev,
+            completed: event.completed ?? prev.completed,
+            total: event.total ?? prev.total,
+          } : prev);
+          setBenchmark((prev) => {
+            const base: BenchmarkResponse = prev ?? {
+              endpoint_id: selectedEndpoint,
+              endpoint_name: endpointName,
+              rounds: 1,
+              concurrency: 3,
+              stream: streamMode,
+              model_count: event.total ?? 0,
+              models: [],
+            };
+            const models = rankBenchmarkResults([
+              ...base.models.filter((item) => item.model !== modelEvent.model),
+              modelEvent,
+            ]);
+            return { ...base, model_count: event.total ?? models.length, models };
+          });
+        } else if (event.type === "done") {
+          if (event.models) {
+            setBenchmark({
+              endpoint_id: event.endpoint_id ?? selectedEndpoint,
+              endpoint_name: event.endpoint_name ?? endpointName,
+              rounds: event.rounds ?? 1,
+              concurrency: event.concurrency ?? 3,
+              stream: event.stream ?? streamMode,
+              model_count: event.model_count ?? event.models.length,
+              models: event.models,
+            });
+            summaryCount = event.model_count ?? event.models.length;
+          }
+          done = true;
+        } else if (event.type === "error") {
+          throw new Error(event.error || "基准测试失败");
+        }
+      };
+
+      while (!done) {
+        const { done: readDone, value } = await reader.read();
+        if (readDone) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        lines.forEach(consume);
+      }
+      buffer += decoder.decode();
+      buffer.split("\n").forEach(consume);
+
+      if (!done) {
+        toast.success("测速完成");
+      } else {
+        toast.success(`完成：${summaryCount} 个模型`);
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "基准测试失败");
     } finally {
       setBenchmarking(false);
+      setBenchmarkProgress(null);
     }
   }
 
@@ -408,7 +528,7 @@ export default function TestPage() {
               <Play />
               {testing ? "测试中..." : "运行测试"}
             </Button>
-            <Button variant="outline" onClick={runBenchmark} disabled={benchmarking || !selectedEndpoint}>
+            <Button variant="outline" onClick={runBenchmark} disabled={benchmarking || !selectedEndpoint} title="默认 1 轮快速测速">
               <Trophy />
               {benchmarking ? "测速中..." : "一键基准测试"}
             </Button>
@@ -440,7 +560,15 @@ export default function TestPage() {
           </div>
         </CardContent>
       </Card>
-      {benchmark && <BenchmarkTable data={benchmark} onUse={useBenchmarkModel} />}
+      {benchmarking && <BenchmarkProgressCard progress={benchmarkProgress} elapsed={benchmarkElapsed} />}
+      {benchmark && (
+        <BenchmarkTable
+          data={benchmark}
+          total={benchmarkProgress?.total ?? benchmark.model_count}
+          running={benchmarking}
+          onUse={useBenchmarkModel}
+        />
+      )}
       <div ref={outputRef} className="space-y-3">
         {history.length === 0 ? (
           <Card className="border-dashed border-border bg-card py-0">
@@ -458,13 +586,51 @@ export default function TestPage() {
   );
 }
 
+function BenchmarkProgressCard({ progress, elapsed }: { progress: BenchmarkProgress | null; elapsed: number }) {
+  const total = progress?.total ?? 0;
+  const completed = progress?.completed ?? 0;
+  const rounds = progress?.totalRounds ?? 1;
+  const currentRound = progress?.round ?? 0;
+  const roundFraction = total > 0 && rounds > 0
+    ? (Math.min(Math.max(currentRound, 1), rounds) - 1) / rounds / total
+    : 0;
+  const percent = total > 0 ? Math.min(100, (completed / total + roundFraction) * 100) : 8;
+
+  return (
+    <Card className="border-border bg-card py-0 shadow-sm animate-in fade-in duration-300">
+      <CardContent className="space-y-2 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs" aria-live="polite">
+          <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-500" />
+            <span className="shrink-0">正在测速</span>
+            {progress?.currentModel && (
+              <code className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                {progress.currentModel}
+              </code>
+            )}
+          </span>
+          <span className="tabular-nums text-muted-foreground">
+            {completed}/{total || "?"} 个模型 · 第 {Math.min(Math.max(currentRound, 1), rounds)}/{rounds} 轮 · {Math.floor(elapsed / 1000)}s
+          </span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-muted">
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out"
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function formatBenchmarkMs(value?: number) {
   return value == null ? "-" : `${value} ms`;
 }
 
-function BenchmarkTable({ data, onUse }: { data: BenchmarkResponse; onUse: (model: string) => void }) {
+function BenchmarkTable({ data, total, running, onUse }: { data: BenchmarkResponse; total: number; running: boolean; onUse: (model: string) => void }) {
   return (
-    <Card className="border-border bg-card py-0 shadow-sm">
+    <Card className="border-border bg-card py-0 shadow-sm animate-in fade-in duration-300">
       <CardContent className="p-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
           <div className="flex items-center gap-2">
@@ -473,7 +639,7 @@ function BenchmarkTable({ data, onUse }: { data: BenchmarkResponse; onUse: (mode
             <Badge variant="outline" className="text-[11px]">{data.endpoint_name}</Badge>
           </div>
           <span className="text-[11px] text-muted-foreground">
-            {data.rounds} 轮 · 并发 {data.concurrency} · {data.stream ? "流式" : "非流式"} · {data.models.length} 个模型
+            {data.rounds} 轮 · 并发 {data.concurrency} · {data.stream ? "流式" : "非流式"} · 已测 {data.models.length}{total ? ` / ${total}` : ""} 个模型{running ? " · 进行中" : ""}
           </span>
         </div>
         <div className="overflow-x-auto">
@@ -491,7 +657,7 @@ function BenchmarkTable({ data, onUse }: { data: BenchmarkResponse; onUse: (mode
             </TableHeader>
             <TableBody>
               {data.models.map((model, index) => (
-                <TableRow key={model.model} className={model.recommended ? "bg-emerald-50/70 dark:bg-emerald-500/10" : undefined}>
+                <TableRow key={model.model} className={`${model.recommended ? "bg-emerald-50/70 dark:bg-emerald-500/10" : ""} animate-in fade-in slide-in-from-top-1 duration-200`}>
                   <TableCell className="font-semibold">
                     {index + 1}
                     {model.recommended && (

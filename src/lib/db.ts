@@ -1,7 +1,7 @@
 import mysql from 'mysql2/promise';
 import { v4 as uuidv4 } from 'uuid';
 import { encryptSecret, decryptSecret } from './crypto';
-import { parseCaptureEnv } from './capture';
+import { BODY_CAPTURE_LIMIT_BYTES, parseCaptureEnv } from './capture';
 
 let pool: mysql.Pool | null = null;
 let initPromise: Promise<void> | null = null;
@@ -599,6 +599,7 @@ export interface RequestBodyDetail {
   request_body: string;
   request_bytes?: number;
   request_truncated: boolean;
+  limit_bytes: number;
 }
 
 export interface RequestAttempt {
@@ -982,6 +983,7 @@ export async function getRequestBody(logId: string): Promise<RequestBodyDetail |
     request_body: String(row.request_body),
     request_bytes: row.request_bytes != null ? Number(row.request_bytes) : undefined,
     request_truncated: Boolean(row.request_truncated),
+    limit_bytes: BODY_CAPTURE_LIMIT_BYTES,
   };
 }
 
