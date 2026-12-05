@@ -111,7 +111,7 @@ export default function StatsPage() {
   }, [range, endpointId, model]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div>
         <div className="text-xs uppercase tracking-[0.18em] text-sky-600 dark:text-sky-400">Analytics / Usage</div>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">用量统计</h1>

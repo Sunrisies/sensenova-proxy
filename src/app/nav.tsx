@@ -122,7 +122,7 @@ export function AdminNav({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 px-3 py-4 md:px-6 md:py-6">{children}</main>
+        <main className="flex-1 px-3 py-3 md:px-4 md:py-4">{children}</main>
       </div>
     </div>
   );

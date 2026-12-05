@@ -57,7 +57,6 @@ interface LogEntry {
   reasoning_tokens?: number;
   audio_tokens?: number;
   token_estimated?: boolean;
-  cost?: number;
   switch_chain?: string;
   created_at: number;
   attempts?: { endpoint_name: string; status: number; success: boolean; error?: string }[];
@@ -191,7 +190,7 @@ function LogsView() {
   }, []);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">实时日志</h1>
         <div className="flex flex-wrap items-center gap-2 sm:gap-4">
@@ -243,7 +242,6 @@ function LogsView() {
                     <TableHead>类型</TableHead>
                     <TableHead>正文</TableHead>
                     <TableHead>Token</TableHead>
-                    <TableHead>费用</TableHead>
                     <TableHead>延迟</TableHead>
                     <TableHead className="text-right">时间</TableHead>
                   </TableRow>
@@ -416,13 +414,12 @@ function LogRow({ log }: { log: LogEntry }) {
             </div>
           )}
         </TableCell>
-        <TableCell className="text-muted-foreground">{log.cost != null ? `$${log.cost.toFixed(6)}` : "-"}</TableCell>
         <TableCell className="text-muted-foreground">{formatLatency(log)}</TableCell>
         <TableCell className="text-right text-muted-foreground">{formatTime(log.created_at)}</TableCell>
       </TableRow>
       {hasDetail && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={11} className="whitespace-normal pt-0 text-xs">
+          <TableCell colSpan={10} className="whitespace-normal pt-0 text-xs">
             {log.error && (
               <div className="text-destructive" title={log.error}>{log.error}</div>
             )}
