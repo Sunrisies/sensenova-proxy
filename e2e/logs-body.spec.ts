@@ -15,6 +15,9 @@ const log = {
   switched: false,
   model: "demo-model",
   stream: false,
+  prompt_tokens: 100,
+  cached_tokens: 25,
+  total_tokens: 125,
   has_request_body: true,
   created_at: Math.floor(Date.now() / 1000),
 };
@@ -65,6 +68,7 @@ test("日志列表只显示入口，点开才取请求正文", async ({ page }) 
 
   await page.goto("/logs");
   await expect(page.getByRole("button", { name: "查看正文" })).toBeVisible();
+  await expect(page.getByText("缓存命中 25.0%")).toBeVisible();
   // 列表接口不应包含正文；正文只由详情接口按需返回
   expect(captureGetCount).toBeGreaterThanOrEqual(1);
   expect(bodyGetCount).toBe(0);

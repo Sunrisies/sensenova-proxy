@@ -157,7 +157,7 @@ export default function StatsPage() {
       {loading && <div className="py-10 text-center text-sm text-muted-foreground">加载统计数据...</div>}
       {!loading && data && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 2xl:grid-cols-8">
             {(
               [
                 { label: "总调用", value: data.stats.total_requests, tone: "slate", isToken: false },
@@ -184,12 +184,12 @@ export default function StatsPage() {
               const toneClass = TONE_CLASSES[effectiveTone];
               return (
                 <Card key={m.label} className="overflow-hidden">
-                  <CardContent className="flex flex-col gap-1.5 p-5">
+                  <CardContent className="flex flex-col gap-1 p-3">
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
                       <span>{m.label}</span>
                       <span className={`h-1.5 w-1.5 rounded-full ${toneClass.dot}`} />
                     </div>
-                    <div className={`text-3xl font-semibold tracking-tight tabular-nums ${toneClass.text}`}>
+                    <div className={`text-2xl font-semibold tracking-tight tabular-nums ${toneClass.text}`}>
                       {text}
                     </div>
                   </CardContent>
