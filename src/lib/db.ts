@@ -993,6 +993,11 @@ export interface UsageStatsFilters {
   model?: string;
 }
 
+function cacheHitRate(cached: number | null, prompt: number | null): number | null {
+  if (cached === null || prompt === null || prompt <= 0) return null;
+  return cached / prompt;
+}
+
 export interface UsageStats {
   total_requests: number;
   successful_requests: number;
@@ -1001,14 +1006,17 @@ export interface UsageStats {
   cached_tokens: number | null;
   completion_tokens: number | null;
   total_tokens: number | null;
+  cache_hit_rate: number | null;
   by_model: Array<{
     model: string;
     requests: number;
     successful_requests: number;
     failed_requests: number;
     prompt_tokens: number | null;
+    cached_tokens: number | null;
     completion_tokens: number | null;
     total_tokens: number | null;
+    cache_hit_rate: number | null;
   }>;
 }
 
@@ -1131,16 +1139,21 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
     byModelRows = modelRows as Record<string, unknown>[];
   }
 
-  const by_model = byModelRows.map(row => ({
-    model: String(row.model),
-    requests: Number(row.requests),
-    successful_requests: Number(row.successful_requests),
-    failed_requests: Number(row.failed_requests),
-    prompt_tokens: row.prompt_tokens !== null ? Number(row.prompt_tokens) : null,
-    cached_tokens: row.cached_tokens !== null ? Number(row.cached_tokens) : null,
-    completion_tokens: row.completion_tokens !== null ? Number(row.completion_tokens) : null,
-    total_tokens: row.total_tokens !== null ? Number(row.total_tokens) : null,
-  }));
+  const by_model = byModelRows.map(row => {
+    const promptTokens = row.prompt_tokens !== null ? Number(row.prompt_tokens) : null;
+    const cachedTokens = row.cached_tokens !== null ? Number(row.cached_tokens) : null;
+    return {
+      model: String(row.model),
+      requests: Number(row.requests),
+      successful_requests: Number(row.successful_requests),
+      failed_requests: Number(row.failed_requests),
+      prompt_tokens: promptTokens,
+      cached_tokens: cachedTokens,
+      completion_tokens: row.completion_tokens !== null ? Number(row.completion_tokens) : null,
+      total_tokens: row.total_tokens !== null ? Number(row.total_tokens) : null,
+      cache_hit_rate: cacheHitRate(cachedTokens, promptTokens),
+    };
+  });
 
   return {
     total_requests: summary.total_requests ?? 0,
@@ -1150,6 +1163,7 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
     cached_tokens: summary.cached_tokens ?? null,
     completion_tokens: summary.completion_tokens ?? null,
     total_tokens: summary.total_tokens ?? null,
+    cache_hit_rate: cacheHitRate(summary.cached_tokens ?? null, summary.prompt_tokens ?? null),
     by_model,
   };
 }
@@ -1170,6 +1184,8 @@ export interface UsageTrendPoint {
   model: string;
   requests: number;
   total_tokens: number;
+  prompt_tokens: number;
+  cached_tokens: number;
 }
 
 export async function getUsageTrends(since: number, bucketSeconds: number): Promise<UsageTrendPoint[]> {
@@ -1177,7 +1193,9 @@ export async function getUsageTrends(since: number, bucketSeconds: number): Prom
     SELECT FLOOR(created_at / ?) * ? AS bucket,
       COALESCE(NULLIF(model, ''), '未知模型') AS model,
       COUNT(*) AS requests,
-      COALESCE(SUM(total_tokens), 0) AS total_tokens
+      COALESCE(SUM(total_tokens), 0) AS total_tokens,
+      COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+      COALESCE(SUM(cached_tokens), 0) AS cached_tokens
     FROM request_logs
     WHERE is_test = 0 AND created_at >= ?
     GROUP BY FLOOR(created_at / ?) * ?, COALESCE(NULLIF(model, ''), '未知模型')
@@ -1185,5 +1203,6 @@ export async function getUsageTrends(since: number, bucketSeconds: number): Prom
   `, [bucketSeconds, bucketSeconds, since, bucketSeconds, bucketSeconds]);
   return (rows as Record<string, unknown>[]).map(row => ({
     bucket: Number(row.bucket), model: String(row.model), requests: Number(row.requests), total_tokens: Number(row.total_tokens),
+    prompt_tokens: Number(row.prompt_tokens), cached_tokens: Number(row.cached_tokens),
   }));
 }
