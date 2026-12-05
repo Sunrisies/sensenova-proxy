@@ -310,6 +310,15 @@ function formatLatency(log: LogEntry) {
   return `首字 ${(log.first_byte_ms / 1000).toFixed(2)}s / 总 ${total}`;
 }
 
+function cacheHitRate(log: LogEntry): number | null {
+  if (log.cached_tokens == null || log.prompt_tokens == null || log.prompt_tokens <= 0) return null;
+  return log.cached_tokens / log.prompt_tokens;
+}
+
+function formatPercent(value: number): string {
+  return `${(value * 100).toFixed(1)}%`;
+}
+
 function formatBytes(value?: number) {
   if (value == null) return "-";
   if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(value % (1024 * 1024) === 0 ? 0 : 1)} MiB`;
@@ -324,6 +333,7 @@ function LogRow({ log }: { log: LogEntry }) {
   const [bodyError, setBodyError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const hasDetail = Boolean(log.error || (log.attempts && log.attempts.length > 1));
+  const hitRate = cacheHitRate(log);
 
   async function openBody() {
     setBodyOpen(true);
@@ -398,7 +408,14 @@ function LogRow({ log }: { log: LogEntry }) {
             <span className="text-xs text-muted-foreground">-</span>
           )}
         </TableCell>
-        <TableCell className="text-muted-foreground">{formatTokens(log)}</TableCell>
+        <TableCell className="text-muted-foreground">
+          <div>{formatTokens(log)}</div>
+          {hitRate != null && (
+            <div className="text-[11px] text-sky-600 dark:text-sky-400" title="cached_tokens / prompt_tokens">
+              缓存命中 {formatPercent(hitRate)}
+            </div>
+          )}
+        </TableCell>
         <TableCell className="text-muted-foreground">{log.cost != null ? `$${log.cost.toFixed(6)}` : "-"}</TableCell>
         <TableCell className="text-muted-foreground">{formatLatency(log)}</TableCell>
         <TableCell className="text-right text-muted-foreground">{formatTime(log.created_at)}</TableCell>
