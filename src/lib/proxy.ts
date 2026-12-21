@@ -87,6 +87,9 @@ export async function proxyRequest(
   const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
     ?? request.headers.get('x-real-ip')
     ?? 'unknown';
+  const userAgent = request.headers.get('user-agent') ?? undefined;
+  const referer = request.headers.get('referer') ?? undefined;
+  const origin = request.headers.get('origin') ?? undefined;
 
   let body: ArrayBuffer | null = null;
   if (method !== 'GET' && method !== 'HEAD') {
@@ -293,6 +296,9 @@ export async function proxyRequest(
         model: requestInfo.model,
         stream: requestInfo.stream,
         client_ip: clientIp,
+        user_agent: userAgent,
+        referer,
+        origin,
         ...captureFields(capturedRequest),
       };
 
@@ -499,6 +505,10 @@ export async function proxyRequest(
     switch_chain: switchChain.join(' -> '),
     model: requestInfo.model,
     stream: requestInfo.stream,
+    client_ip: clientIp,
+    user_agent: userAgent,
+    referer,
+    origin,
     ...captureFields(capturedRequest),
   };
   try {

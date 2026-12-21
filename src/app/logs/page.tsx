@@ -49,6 +49,9 @@ interface LogEntry {
   model?: string;
   stream?: boolean;
   client_ip?: string;
+  user_agent?: string;
+  referer?: string;
+  origin?: string;
   first_byte_ms?: number;
   prompt_tokens?: number;
   completion_tokens?: number;
@@ -238,7 +241,7 @@ function LogsView() {
                     <TableHead>模型</TableHead>
                     <TableHead>入站</TableHead>
                     <TableHead>端点</TableHead>
-                    <TableHead>IP</TableHead>
+                    <TableHead>调用者</TableHead>
                     <TableHead>类型</TableHead>
                     <TableHead>正文</TableHead>
                     <TableHead>Token</TableHead>
@@ -267,6 +270,84 @@ function LogsView() {
 
 function formatTime(ts: number) {
   return new Date(ts * 1000).toLocaleString("zh-CN", { hour12: false });
+}
+
+function formatTimeShort(ts: number) {
+  const d = new Date(ts * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function shortenIp(ip?: string) {
+  if (!ip) return "未知";
+  const mapped = ip.replace(/^::ffff:/i, "");
+  if (!mapped.includes(":")) return mapped;
+  const parts = mapped.split(":");
+  if (parts.length < 5) return mapped;
+  return `${parts[0] || "::"}:…:${parts[parts.length - 1]}`;
+}
+
+function shortenUa(ua?: string) {
+  if (!ua) return "";
+  const value = ua.trim();
+  const rules: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
+    [/^curl\/([\d.]+)/i, m => `curl/${m[1]}`],
+    [/^python-requests\/([\d.]+)/i, m => `requests/${m[1]}`],
+    [/^httpx\/([\d.]+)/i, m => `httpx/${m[1]}`],
+    [/^aiohttp\/([\d.]+)/i, m => `aiohttp/${m[1]}`],
+    [/^OpenAI\/Python\/([\d.]+)/i, m => `OpenAI-Py/${m[1]}`],
+    [/^openai-node\/([\d.]+)/i, m => `openai-js/${m[1]}`],
+    [/okhttp\/([\d.]+)/i, m => `okhttp/${m[1]}`],
+    [/^node-fetch\/([\d.]+)/i, m => `node-fetch/${m[1]}`],
+    [/(?:Edg|Edge)\/([\d.]+)/i, m => `Edge ${m[1].split(".")[0]}`],
+    [/Chrome\/([\d.]+)/i, m => `Chrome ${m[1].split(".")[0]}`],
+    [/Firefox\/([\d.]+)/i, m => `Firefox ${m[1].split(".")[0]}`],
+    [/Version\/([\d.]+).*Safari/i, m => `Safari ${m[1].split(".")[0]}`],
+    [/^Go-http-client\/([\d.]+)/i, m => `Go/${m[1]}`],
+  ];
+  for (const [pattern, format] of rules) {
+    const match = value.match(pattern);
+    if (match) return format(match);
+  }
+  const head = value.split(/[ (]/)[0];
+  return head.length > 24 ? `${head.slice(0, 23)}…` : head || "未知";
+}
+
+function formatCompactNumber(value: number) {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  return String(value);
+}
+
+function formatTokensShort(log: LogEntry) {
+  if (log.total_tokens == null) return "-";
+  const parts = [
+    `入${log.prompt_tokens != null ? formatCompactNumber(log.prompt_tokens) : "-"}`,
+    `出${log.completion_tokens != null ? formatCompactNumber(log.completion_tokens) : "-"}`,
+  ];
+  if (log.cached_tokens) parts.push(`缓${formatCompactNumber(log.cached_tokens)}`);
+  if (log.reasoning_tokens) parts.push(`推${formatCompactNumber(log.reasoning_tokens)}`);
+  if (log.audio_tokens) parts.push(`音${formatCompactNumber(log.audio_tokens)}`);
+  return `${log.token_estimated ? "≈" : ""}${formatCompactNumber(log.total_tokens)}（${parts.join(" ")}）`;
+}
+
+function formatLatencyShort(log: LogEntry) {
+  const total = `${(log.duration / 1000).toFixed(2)}s`;
+  if (log.first_byte_ms == null) return total;
+  return `${(log.first_byte_ms / 1000).toFixed(2)} / ${total}`;
+}
+
+function shortenPath(path: string) {
+  return path.replace(/^\/v1\//, "/");
+}
+
+function callerTitle(log: LogEntry) {
+  return [
+    `IP: ${log.client_ip || "未知"}`,
+    log.user_agent ? `UA: ${log.user_agent}` : "",
+    log.referer ? `Referer: ${log.referer}` : "",
+    log.origin ? `Origin: ${log.origin}` : "",
+  ].filter(Boolean).join("\n");
 }
 
 function StatusPill({ status, success }: { status: number; success: boolean }) {
@@ -369,23 +450,29 @@ function LogRow({ log }: { log: LogEntry }) {
           <StatusPill status={log.status} success={log.success} />
         </TableCell>
         <TableCell className="font-mono font-medium">{log.model || "未知模型"}</TableCell>
-        <TableCell>
-          <code className="text-xs">{log.method} {log.path}</code>
+        <TableCell title={`${log.method} ${log.path}`}>
+          <code className="text-xs">{log.method} {shortenPath(log.path)}</code>
         </TableCell>
         <TableCell>
-          <div>{log.endpoint_name}</div>
+          <div className="max-w-[200px] truncate" title={log.endpoint_name}>{log.endpoint_name}</div>
           {(log.proxy_key_name || log.endpoint_group) && (
-            <div className="text-xs text-muted-foreground">
+            <div
+              className="max-w-[200px] truncate text-xs text-muted-foreground"
+              title={[log.proxy_key_name && `Key: ${log.proxy_key_name}`, log.endpoint_group && `组: ${log.endpoint_group}`].filter(Boolean).join(" · ")}
+            >
               {log.proxy_key_name && <span>Key: {log.proxy_key_name}</span>}
               {log.proxy_key_name && log.endpoint_group && " · "}
               {log.endpoint_group && <span>组: {log.endpoint_group}</span>}
             </div>
           )}
-          {log.switch_chain && (
-            <div className="text-xs text-muted-foreground">链路: {log.switch_chain}</div>
+          {log.switched && log.switch_chain && (
+            <div className="max-w-[200px] truncate text-xs text-muted-foreground" title={log.switch_chain}>链路: {log.switch_chain}</div>
           )}
         </TableCell>
-        <TableCell className="text-muted-foreground">{log.client_ip || "未知"}</TableCell>
+        <TableCell className="text-muted-foreground" title={callerTitle(log)}>
+          <div>{shortenIp(log.client_ip)}</div>
+          {log.user_agent && <div className="text-[11px] text-muted-foreground/80">{shortenUa(log.user_agent)}</div>}
+        </TableCell>
         <TableCell>
           <div className="flex items-center gap-1">
             <Badge variant="outline">{log.stream ? "流式" : "非流式"}</Badge>
@@ -406,16 +493,16 @@ function LogRow({ log }: { log: LogEntry }) {
             <span className="text-xs text-muted-foreground">-</span>
           )}
         </TableCell>
-        <TableCell className="text-muted-foreground">
-          <div>{formatTokens(log)}</div>
+        <TableCell className="text-muted-foreground" title={formatTokens(log)}>
+          <div>{formatTokensShort(log)}</div>
           {hitRate != null && (
             <div className="text-[11px] text-sky-600 dark:text-sky-400" title="cached_tokens / prompt_tokens">
-              缓存命中 {formatPercent(hitRate)}
+              命中 {formatPercent(hitRate)}
             </div>
           )}
         </TableCell>
-        <TableCell className="text-muted-foreground">{formatLatency(log)}</TableCell>
-        <TableCell className="text-right text-muted-foreground">{formatTime(log.created_at)}</TableCell>
+        <TableCell className="text-muted-foreground" title={formatLatency(log)}>{formatLatencyShort(log)}</TableCell>
+        <TableCell className="text-right text-muted-foreground" title={formatTime(log.created_at)}>{formatTimeShort(log.created_at)}</TableCell>
       </TableRow>
       {hasDetail && (
         <TableRow className="hover:bg-transparent">

@@ -263,6 +263,9 @@ async function initializePool(): Promise<void> {
       model VARCHAR(255),
       stream TINYINT(1) DEFAULT 0,
       client_ip VARCHAR(45),
+      user_agent VARCHAR(512) NULL,
+      referer VARCHAR(512) NULL,
+      origin VARCHAR(255) NULL,
       first_byte_ms INT,
       prompt_tokens INT,
       completion_tokens INT,
@@ -374,6 +377,9 @@ async function initializePool(): Promise<void> {
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN proxy_key_id VARCHAR(36) NULL AFTER endpoint_name');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN proxy_key_name VARCHAR(255) NULL AFTER proxy_key_id');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN endpoint_group VARCHAR(100) NULL AFTER proxy_key_name');
+  await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN user_agent VARCHAR(512) NULL AFTER client_ip');
+  await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN referer VARCHAR(512) NULL AFTER user_agent');
+  await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN origin VARCHAR(255) NULL AFTER referer');
   await addColumnSafe(p, "ALTER TABLE proxy_keys ADD COLUMN secret_key TEXT AFTER key_hash");
   await addColumnSafe(p, "ALTER TABLE proxy_keys ADD COLUMN key_display VARCHAR(255) DEFAULT '' AFTER secret_key");
   await createIndexSafe(p, 'CREATE INDEX idx_request_logs_created_at ON request_logs(created_at DESC)');
@@ -574,6 +580,9 @@ export interface RequestLog {
   model?: string;
   stream?: boolean;
   client_ip?: string;
+  user_agent?: string;
+  referer?: string;
+  origin?: string;
   first_byte_ms?: number;
   prompt_tokens?: number;
   completion_tokens?: number;
@@ -809,15 +818,17 @@ export async function addLog(log: Omit<RequestLog, 'id' | 'created_at'> & Reques
   const db = await getDb();
   const id = uuidv4();
   const now = Math.floor(Date.now() / 1000);
+  const clip = (value: string | undefined, max: number) => (value ? value.slice(0, max) : null);
 
   await db.query(
-    `INSERT INTO request_logs (id, request_id, endpoint_id, endpoint_name, proxy_key_id, proxy_key_name, endpoint_group, method, path, status, duration, success, switched, error, model, stream, client_ip, first_byte_ms, prompt_tokens, completion_tokens, total_tokens, cached_tokens, reasoning_tokens, audio_tokens, token_estimated, cost, switch_chain, is_test, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO request_logs (id, request_id, endpoint_id, endpoint_name, proxy_key_id, proxy_key_name, endpoint_group, method, path, status, duration, success, switched, error, model, stream, client_ip, user_agent, referer, origin, first_byte_ms, prompt_tokens, completion_tokens, total_tokens, cached_tokens, reasoning_tokens, audio_tokens, token_estimated, cost, switch_chain, is_test, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id, log.request_id ?? null, log.endpoint_id, log.endpoint_name, log.proxy_key_id ?? null, log.proxy_key_name ?? null, log.endpoint_group ?? null,
       log.method, log.path, log.status,
       log.duration, log.success ? 1 : 0, log.switched ? 1 : 0, log.error ?? null,
       log.model ?? null, log.stream ? 1 : 0, log.client_ip ?? null,
+      clip(log.user_agent, 512), clip(log.referer, 512), clip(log.origin, 255),
       log.first_byte_ms ?? null, log.prompt_tokens ?? null,
       log.completion_tokens ?? null, log.total_tokens ?? null,
       log.cached_tokens ?? null, log.reasoning_tokens ?? null, log.audio_tokens ?? null,
@@ -954,6 +965,9 @@ export async function getLogs(page: number, pageSize: number): Promise<{ logs: R
     model: r.model ? String(r.model) : undefined,
     stream: Boolean(r.stream),
     client_ip: r.client_ip ? String(r.client_ip) : undefined,
+    user_agent: r.user_agent ? String(r.user_agent) : undefined,
+    referer: r.referer ? String(r.referer) : undefined,
+    origin: r.origin ? String(r.origin) : undefined,
     first_byte_ms: r.first_byte_ms ? Number(r.first_byte_ms) : undefined,
     prompt_tokens: r.prompt_tokens ? Number(r.prompt_tokens) : undefined,
     completion_tokens: r.completion_tokens ? Number(r.completion_tokens) : undefined,
