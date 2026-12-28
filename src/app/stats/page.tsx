@@ -13,6 +13,7 @@ interface ModelStats {
   cached_tokens: number | null;
   completion_tokens: number | null;
   total_tokens: number | null;
+  credits: number | null;
   cache_hit_rate: number | null;
 }
 interface StatsResponse {
@@ -26,6 +27,7 @@ interface StatsResponse {
     cached_tokens: number | null;
     completion_tokens: number | null;
     total_tokens: number | null;
+    credits: number | null;
     cache_hit_rate: number | null;
     by_model: ModelStats[];
   };
@@ -53,12 +55,24 @@ function compactNumber(value: number): string {
   return number(value);
 }
 
-const TONE_CLASSES: Record<"slate" | "emerald" | "rose" | "indigo" | "sky", { text: string; dot: string }> = {
+function formatCredits(value: number | null, compact: boolean): string {
+  if (value === null) return "不可用";
+  if (!compact) return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value);
+  return Math.abs(value) >= 1_000 ? compactNumber(value) : new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 }).format(value);
+}
+
+function formatTokensPerCredit(tokens: number | null, credits: number | null): string {
+  if (tokens == null || credits == null || credits <= 0) return "-";
+  return compactNumber(Math.round(tokens / credits));
+}
+
+const TONE_CLASSES: Record<"slate" | "emerald" | "rose" | "indigo" | "sky" | "amber", { text: string; dot: string }> = {
   slate: { text: "text-foreground", dot: "bg-muted-foreground" },
   emerald: { text: "text-emerald-600 dark:text-emerald-400", dot: "bg-emerald-500" },
   rose: { text: "text-rose-600 dark:text-rose-400", dot: "bg-rose-500" },
   indigo: { text: "text-primary", dot: "bg-indigo-500" },
   sky: { text: "text-sky-600 dark:text-sky-400", dot: "bg-sky-500" },
+  amber: { text: "text-amber-600 dark:text-amber-400", dot: "bg-amber-500" },
 };
 
 export default function StatsPage() {
@@ -115,7 +129,7 @@ export default function StatsPage() {
       <div>
         <div className="text-xs uppercase tracking-[0.18em] text-sky-600 dark:text-sky-400">Analytics / Usage</div>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">用量统计</h1>
-        <p className="mt-2 text-sm text-muted-foreground">按时间、端点 Key 和模型查看调用次数、成功率与 Token 消耗</p>
+        <p className="mt-2 text-sm text-muted-foreground">按时间、端点 Key 和模型查看调用次数、成功率、Token 与积分消耗</p>
       </div>
 
       <Card>
@@ -157,13 +171,15 @@ export default function StatsPage() {
       {loading && <div className="py-10 text-center text-sm text-muted-foreground">加载统计数据...</div>}
       {!loading && data && (
         <>
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 2xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5 2xl:grid-cols-10">
             {(
               [
                 { label: "总调用", value: data.stats.total_requests, tone: "slate", isToken: false },
                 { label: "成功", value: data.stats.successful_requests, tone: "emerald", isToken: false },
                 { label: "失败", value: data.stats.failed_requests, tone: "rose", isToken: false, zeroIsSuccess: true },
                 { label: "总 Token", value: data.stats.total_tokens, tone: "indigo", isToken: true },
+                { label: "总积分", value: data.stats.credits, tone: "amber", isToken: false, isCredits: true },
+                { label: "每积分 Token", value: null, tone: "sky", isToken: false, isRatio: true },
                 { label: "输入 Token", value: data.stats.prompt_tokens, tone: "slate", isToken: true },
                 { label: "缓存 Token", value: data.stats.cached_tokens, tone: "sky", isToken: true },
                 { label: "缓存命中率", value: data.stats.cache_hit_rate, tone: "sky", isToken: false, isRate: true },
@@ -171,15 +187,21 @@ export default function StatsPage() {
               ] as {
                 label: string;
                 value: number | null;
-                tone: "slate" | "emerald" | "rose" | "indigo" | "sky";
+                tone: "slate" | "emerald" | "rose" | "indigo" | "sky" | "amber";
                 isToken: boolean;
                 isRate?: boolean;
+                isCredits?: boolean;
+                isRatio?: boolean;
                 zeroIsSuccess?: boolean;
               }[]
             ).map((m) => {
               const value = m.value as number | null;
-              const text = m.isRate ? formatRate(value) : m.isToken ? displayToken(value, compact) : formatNumber(Number(value));
-              const effectiveTone: "slate" | "emerald" | "rose" | "indigo" | "sky" =
+              const text = m.isRate ? formatRate(value)
+                : m.isCredits ? formatCredits(value, compact)
+                : m.isRatio ? formatTokensPerCredit(data.stats.total_tokens, data.stats.credits)
+                : m.isToken ? displayToken(value, compact)
+                : formatNumber(Number(value));
+              const effectiveTone: "slate" | "emerald" | "rose" | "indigo" | "sky" | "amber" =
                 m.zeroIsSuccess && Number(value) === 0 ? "slate" : m.tone;
               const toneClass = TONE_CLASSES[effectiveTone];
               return (
@@ -202,9 +224,9 @@ export default function StatsPage() {
             <CardHeader><CardTitle>模型调用明细</CardTitle></CardHeader>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[860px] text-sm">
-                  <thead><tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><th className="px-5 py-3">模型</th><th className="px-3 py-3">调用次数</th><th className="px-3 py-3">成功</th><th className="px-3 py-3">失败</th><th className="px-3 py-3">成功率</th><th className="px-3 py-3">输入 Token</th><th className="px-3 py-3">缓存 Token</th><th className="px-3 py-3">缓存命中率</th><th className="px-3 py-3">输出 Token</th><th className="px-5 py-3">总 Token</th></tr></thead>
-                  <tbody>{data.stats.by_model.map((item) => <tr key={item.model} className="border-b last:border-0"><td className="px-5 py-4 font-medium">{item.model}</td><td className="px-3 py-4">{formatNumber(item.requests)}</td><td className="px-3 py-4 text-emerald-600 dark:text-emerald-400">{formatNumber(item.successful_requests)}</td><td className="px-3 py-4 text-rose-600 dark:text-rose-400">{formatNumber(item.failed_requests)}</td><td className="px-3 py-4">{item.requests ? `${Math.round(item.successful_requests / item.requests * 1000) / 10}%` : "-"}</td><td className="px-3 py-4">{displayToken(item.prompt_tokens, compact)}</td><td className="px-3 py-4 text-sky-600 dark:text-sky-400">{displayToken(item.cached_tokens, compact)}</td><td className="px-3 py-4 text-sky-600 dark:text-sky-400">{formatRate(item.cache_hit_rate)}</td><td className="px-3 py-4">{displayToken(item.completion_tokens, compact)}</td><td className="px-5 py-4 font-medium">{displayToken(item.total_tokens, compact)}</td></tr>)}</tbody>
+                <table className="w-full min-w-[960px] text-sm">
+                  <thead><tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><th className="px-5 py-3">模型</th><th className="px-3 py-3">调用次数</th><th className="px-3 py-3">成功</th><th className="px-3 py-3">失败</th><th className="px-3 py-3">成功率</th><th className="px-3 py-3">输入 Token</th><th className="px-3 py-3">缓存 Token</th><th className="px-3 py-3">缓存命中率</th><th className="px-3 py-3">输出 Token</th><th className="px-3 py-3">总 Token</th><th className="px-5 py-3">积分</th></tr></thead>
+                  <tbody>{data.stats.by_model.map((item) => <tr key={item.model} className="border-b last:border-0"><td className="px-5 py-4 font-medium">{item.model}</td><td className="px-3 py-4">{formatNumber(item.requests)}</td><td className="px-3 py-4 text-emerald-600 dark:text-emerald-400">{formatNumber(item.successful_requests)}</td><td className="px-3 py-4 text-rose-600 dark:text-rose-400">{formatNumber(item.failed_requests)}</td><td className="px-3 py-4">{item.requests ? `${Math.round(item.successful_requests / item.requests * 1000) / 10}%` : "-"}</td><td className="px-3 py-4">{displayToken(item.prompt_tokens, compact)}</td><td className="px-3 py-4 text-sky-600 dark:text-sky-400">{displayToken(item.cached_tokens, compact)}</td><td className="px-3 py-4 text-sky-600 dark:text-sky-400">{formatRate(item.cache_hit_rate)}</td><td className="px-3 py-4">{displayToken(item.completion_tokens, compact)}</td><td className="px-3 py-4 font-medium">{displayToken(item.total_tokens, compact)}</td><td className="px-5 py-4 font-medium text-amber-600 dark:text-amber-400">{formatCredits(item.credits, compact)}</td></tr>)}</tbody>
                 </table>
                 {data.stats.by_model.length === 0 && <div className="py-12 text-center text-sm text-muted-foreground">当前筛选条件下暂无调用记录</div>}
               </div>

@@ -103,12 +103,12 @@ async function rollupUsage(): Promise<void> {
       // 先删后插: 幂等替换该日聚合, 兼容所有 MySQL/MariaDB 版本, 不依赖 VALUES()
       await conn.query('DELETE FROM usage_daily WHERE day = ?', [day]);
       await conn.query(`
-        INSERT INTO usage_daily (id, day, endpoint_id, model, requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens)
+        INSERT INTO usage_daily (id, day, endpoint_id, model, requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens, credits)
         SELECT UUID(), ?, endpoint_id, COALESCE(NULLIF(model, ''), '未知模型'),
           COUNT(*),
           SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END),
           SUM(CASE WHEN success = 1 THEN 0 ELSE 1 END),
-          SUM(prompt_tokens), SUM(cached_tokens), SUM(completion_tokens), SUM(total_tokens)
+          SUM(prompt_tokens), SUM(cached_tokens), SUM(completion_tokens), SUM(total_tokens), SUM(credits)
         FROM request_logs
         WHERE is_test = 0 AND created_at >= ? AND created_at < ?
         GROUP BY endpoint_id, COALESCE(NULLIF(model, ''), '未知模型')
@@ -356,6 +356,7 @@ async function initializePool(): Promise<void> {
       cached_tokens BIGINT,
       completion_tokens BIGINT,
       total_tokens BIGINT,
+      credits DOUBLE NULL,
       UNIQUE KEY uk_usage_day_ep_model (day, endpoint_id, model),
       KEY idx_usage_day (day),
       KEY idx_usage_model (model)
@@ -377,6 +378,7 @@ async function initializePool(): Promise<void> {
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN audio_tokens INT NULL AFTER reasoning_tokens');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN token_estimated TINYINT(1) DEFAULT 0 AFTER audio_tokens');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN credits DOUBLE NULL AFTER token_estimated');
+  await addColumnSafe(p, 'ALTER TABLE usage_daily ADD COLUMN credits DOUBLE NULL AFTER total_tokens');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN proxy_key_id VARCHAR(36) NULL AFTER endpoint_name');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN proxy_key_name VARCHAR(255) NULL AFTER proxy_key_id');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN endpoint_group VARCHAR(100) NULL AFTER proxy_key_name');
@@ -1027,6 +1029,7 @@ export interface UsageStats {
   cached_tokens: number | null;
   completion_tokens: number | null;
   total_tokens: number | null;
+  credits: number | null;
   cache_hit_rate: number | null;
   by_model: Array<{
     model: string;
@@ -1037,6 +1040,7 @@ export interface UsageStats {
     cached_tokens: number | null;
     completion_tokens: number | null;
     total_tokens: number | null;
+    credits: number | null;
     cache_hit_rate: number | null;
   }>;
 }
@@ -1084,9 +1088,10 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
         SUM(prompt_tokens) AS prompt_tokens,
         SUM(cached_tokens) AS cached_tokens,
         SUM(completion_tokens) AS completion_tokens,
-        SUM(total_tokens) AS total_tokens
+        SUM(total_tokens) AS total_tokens,
+        SUM(credits) AS credits
       FROM (
-        SELECT requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens
+        SELECT requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens, credits
         FROM usage_daily ${udWhere}
         UNION ALL
         SELECT COUNT(*) AS requests,
@@ -1095,7 +1100,8 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
           SUM(prompt_tokens) AS prompt_tokens,
           SUM(cached_tokens) AS cached_tokens,
           SUM(completion_tokens) AS completion_tokens,
-          SUM(total_tokens) AS total_tokens
+          SUM(total_tokens) AS total_tokens,
+          SUM(credits) AS credits
         FROM request_logs WHERE ${todayWhere}
       ) t
     `, [...udValues, ...todayValues]);
@@ -1111,9 +1117,10 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
         SUM(prompt_tokens) AS prompt_tokens,
         SUM(cached_tokens) AS cached_tokens,
         SUM(completion_tokens) AS completion_tokens,
-        SUM(total_tokens) AS total_tokens
+        SUM(total_tokens) AS total_tokens,
+        SUM(credits) AS credits
       FROM (
-        SELECT model, requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens
+        SELECT model, requests, successful_requests, failed_requests, prompt_tokens, cached_tokens, completion_tokens, total_tokens, credits
         FROM usage_daily ${udWhere}
         UNION ALL
         SELECT COALESCE(NULLIF(model, ''), '未知模型') AS model,
@@ -1123,7 +1130,8 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
           SUM(prompt_tokens) AS prompt_tokens,
           SUM(cached_tokens) AS cached_tokens,
           SUM(completion_tokens) AS completion_tokens,
-          SUM(total_tokens) AS total_tokens
+          SUM(total_tokens) AS total_tokens,
+          SUM(credits) AS credits
         FROM request_logs WHERE ${todayWhere}
         GROUP BY COALESCE(NULLIF(model, ''), '未知模型')
       ) t
@@ -1138,7 +1146,8 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
         SUM(prompt_tokens) AS prompt_tokens,
         SUM(cached_tokens) AS cached_tokens,
         SUM(completion_tokens) AS completion_tokens,
-        SUM(total_tokens) AS total_tokens
+        SUM(total_tokens) AS total_tokens,
+        SUM(credits) AS credits
       FROM request_logs WHERE ${rlWhere}
     `, rlValues);
     const summaryRow = (summaryRows as Record<string, unknown>[])[0];
@@ -1153,7 +1162,8 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
         SUM(prompt_tokens) AS prompt_tokens,
         SUM(cached_tokens) AS cached_tokens,
         SUM(completion_tokens) AS completion_tokens,
-        SUM(total_tokens) AS total_tokens
+        SUM(total_tokens) AS total_tokens,
+        SUM(credits) AS credits
       FROM request_logs WHERE ${rlWhere}
       GROUP BY COALESCE(NULLIF(model, ''), '未知模型') ORDER BY requests DESC
     `, rlValues);
@@ -1172,6 +1182,7 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
       cached_tokens: cachedTokens,
       completion_tokens: row.completion_tokens !== null ? Number(row.completion_tokens) : null,
       total_tokens: row.total_tokens !== null ? Number(row.total_tokens) : null,
+      credits: row.credits !== null && row.credits !== undefined ? Number(row.credits) : null,
       cache_hit_rate: cacheHitRate(cachedTokens, promptTokens),
     };
   });
@@ -1184,6 +1195,7 @@ export async function getUsageStats(filters: UsageStatsFilters = {}): Promise<Us
     cached_tokens: summary.cached_tokens ?? null,
     completion_tokens: summary.completion_tokens ?? null,
     total_tokens: summary.total_tokens ?? null,
+    credits: summary.credits ?? null,
     cache_hit_rate: cacheHitRate(summary.cached_tokens ?? null, summary.prompt_tokens ?? null),
     by_model,
   };
