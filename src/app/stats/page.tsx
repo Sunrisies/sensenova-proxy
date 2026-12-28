@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getKnownCreditRates } from "@/lib/credits";
+import { getKnownCreditRates, type CreditRates } from "@/lib/credits";
 
 interface ModelStats {
   model: string;
@@ -83,7 +83,24 @@ export default function StatsPage() {
   const [compact, setCompact] = useState(true);
   const [data, setData] = useState<StatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [creditRates, setCreditRates] = useState<Record<string, CreditRates>>(() => getKnownCreditRates());
   const formatNumber = (value: number) => compact ? compactNumber(value) : number(value);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/rates")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (cancelled || !payload?.rates) return;
+        const calibrated: Record<string, CreditRates> = {};
+        for (const [name, info] of Object.entries(payload.rates as Record<string, CreditRates & { calibrated?: boolean }>)) {
+          if (info?.calibrated) calibrated[name] = { input: info.input, cacheRead: info.cacheRead, output: info.output };
+        }
+        if (Object.keys(calibrated).length > 0) setCreditRates(calibrated);
+      })
+      .catch(() => { /* 保留内置费率 */ });
+    return () => { cancelled = true; };
+  }, []);
 
   const rangeItems = useMemo(() => Object.fromEntries(ranges), []);
   const endpointItems = useMemo(() => {
@@ -241,7 +258,7 @@ export default function StatsPage() {
                 <table className="w-full min-w-[640px] text-sm">
                   <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="py-2 pr-4">模型</th><th className="py-2 pr-4">未缓存输入（积分/token）</th><th className="py-2 pr-4">缓存命中（积分/token）</th><th className="py-2 pr-4">输出（积分/token）</th><th className="py-2">1 积分 ≈ Token（未缓存输入 / 缓存命中 / 输出）</th></tr></thead>
                   <tbody>
-                    {Object.entries(getKnownCreditRates()).map(([model, rate]) => (
+                    {Object.entries(creditRates).map(([model, rate]) => (
                       <tr key={model} className="border-b last:border-0">
                         <td className="py-2 pr-4 font-medium">{model}</td>
                         <td className="py-2 pr-4 tabular-nums">{rate.input}</td>

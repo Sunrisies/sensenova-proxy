@@ -2,7 +2,7 @@ import mysql from 'mysql2/promise';
 import { v4 as uuidv4 } from 'uuid';
 import { encryptSecret, decryptSecret } from './crypto';
 import { BODY_CAPTURE_LIMIT_BYTES, parseCaptureEnv } from './capture';
-import { estimateCredits } from './credits';
+import { estimateCredits, setCalibratedCreditRates, type CreditRates } from './credits';
 
 let pool: mysql.Pool | null = null;
 let initPromise: Promise<void> | null = null;
@@ -50,6 +50,22 @@ async function setMeta(key: string, value: string): Promise<void> {
     'INSERT INTO app_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE meta_value = VALUES(meta_value), updated_at = VALUES(updated_at)',
     [key, value, Math.floor(Date.now() / 1000)]
   );
+}
+
+export async function saveCreditRateCalibration(rates: Record<string, CreditRates>, calibratedAt: number): Promise<void> {
+  await setMeta('credit_rates', JSON.stringify(rates));
+  await setMeta('credit_rates_calibrated_at', String(calibratedAt));
+  setCalibratedCreditRates(rates);
+}
+
+export async function getCreditRateCalibration(): Promise<{ rates: Record<string, CreditRates>; calibratedAt: number | null }> {
+  const [ratesRaw, atRaw] = await Promise.all([getMeta('credit_rates'), getMeta('credit_rates_calibrated_at')]);
+  let rates: Record<string, CreditRates> = {};
+  if (ratesRaw) {
+    try { rates = JSON.parse(ratesRaw) as Record<string, CreditRates>; } catch { rates = {}; }
+  }
+  const calibratedAt = atRaw ? Number(atRaw) : NaN;
+  return { rates, calibratedAt: Number.isFinite(calibratedAt) ? calibratedAt : null };
 }
 
 /** 正文采集开关：env 显式设置优先；否则读 app_meta，并做 5 秒缓存。 */
@@ -392,9 +408,29 @@ async function initializePool(): Promise<void> {
   await createIndexSafe(p, 'CREATE INDEX idx_request_logs_request_id ON request_logs(request_id)');
   await createIndexSafe(p, 'CREATE INDEX idx_request_attempts_request_id ON request_attempts(request_id)');
 
+  // 载入上次自动校准的模型积分费率（credit_rates 为 JSON）到内存
+  try {
+    const [rateRows] = await p.query("SELECT meta_value FROM app_meta WHERE meta_key = 'credit_rates'");
+    const rawRates = (rateRows as Record<string, unknown>[])[0]?.meta_value;
+    if (rawRates) setCalibratedCreditRates(JSON.parse(String(rawRates)) as Record<string, CreditRates>);
+  } catch (error) {
+    console.warn('[CREDIT] failed to load calibrated rates:', error);
+  }
+
   const cleanupTimer = setInterval(() => { void cleanupOldLogs(); }, LOG_CLEANUP_INTERVAL_MS);
   cleanupTimer.unref?.();
   setTimeout(() => { void cleanupOldLogs(); }, 60_000).unref?.();
+
+  // 定时从商汤账单自动校准各模型积分费率（延迟启动，避免与首请求抢资源）
+  const calibrationInterval = Number(process.env.CREDIT_CALIBRATION_INTERVAL_MS || 6 * 60 * 60 * 1000);
+  const runCalibration = () => {
+    void import('./credit-calibration')
+      .then((mod) => mod.calibrateCreditRates())
+      .catch((error) => console.warn('[CREDIT] calibration failed:', error));
+  };
+  setTimeout(runCalibration, 20_000).unref?.();
+  const calibrationTimer = setInterval(runCalibration, Math.max(60_000, calibrationInterval));
+  calibrationTimer.unref?.();
 }
 
 export interface Endpoint {

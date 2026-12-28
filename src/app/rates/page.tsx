@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { getModelCreditRates, type CreditRates } from "@/lib/credits";
+import { Button } from "@/components/ui/button";
+import type { CreditRates } from "@/lib/credits";
 
 interface UsageResponse {
   endpoints?: Array<{
@@ -24,12 +26,28 @@ interface StatsResponse {
   stats: { by_model: ModelStats[] };
 }
 
+type RateSource = "auto" | "builtin" | "estimated";
+
+interface RateInfo extends CreditRates {
+  calibrated: boolean;
+  source: RateSource;
+}
+
+interface RatesResponse {
+  calibrated_at: number | null;
+  base_model: string;
+  base: CreditRates;
+  rates: Record<string, RateInfo>;
+}
+
 const BASE_MODEL = "sensenova-6.9-flash";
 const numberFormat = new Intl.NumberFormat("zh-CN");
+const DEFAULT_BASE: CreditRates = { input: 0.0052, cacheRead: 0.000104, output: 0.0104 };
 
 interface RateRow {
   model: string;
   rates: CreditRates;
+  source: RateSource;
   calibrated: boolean;
   relative: number;
   actualRatio: number | null;
@@ -38,14 +56,26 @@ interface RateRow {
 export default function RatesPage() {
   const [models, setModels] = useState<string[]>([]);
   const [byModel, setByModel] = useState<ModelStats[]>([]);
+  const [rateInfo, setRateInfo] = useState<RatesResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [calibrating, setCalibrating] = useState(false);
+
+  async function loadRates(): Promise<RatesResponse | null> {
+    try {
+      const res = await fetch("/api/rates");
+      return res.ok ? await res.json() as RatesResponse : null;
+    } catch {
+      return null;
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([
       fetch("/api/stats?range=30d").then((res) => (res.ok ? res.json() as Promise<StatsResponse> : null)).catch(() => null),
       fetch("/api/usages").then((res) => (res.ok ? res.json() as Promise<UsageResponse> : null)).catch(() => null),
-    ]).then(([stats, usage]) => {
+      loadRates(),
+    ]).then(([stats, usage, rates]) => {
       if (cancelled) return;
       const set = new Set<string>();
       for (const endpoint of usage?.endpoints ?? []) {
@@ -56,24 +86,46 @@ export default function RatesPage() {
       for (const model of stats?.models ?? []) if (model && model !== "未知模型") set.add(model);
       setModels([...set]);
       setByModel(stats?.stats.by_model ?? []);
+      setRateInfo(rates);
       setLoading(false);
     });
     return () => { cancelled = true; };
   }, []);
 
-  const baseRates = getModelCreditRates(BASE_MODEL).rates;
-  const rows = useMemo<RateRow[]>(() => models.map((model) => {
-    const { rates, calibrated } = getModelCreditRates(model);
-    const stat = byModel.find((item) => item.model === model);
-    const actualRatio = stat && stat.credits != null && stat.credits > 0 && stat.total_tokens != null
-      ? Math.round(stat.total_tokens / stat.credits)
-      : null;
-    return { model, rates, calibrated, relative: rates.input / baseRates.input, actualRatio };
-  }).sort((a, b) => {
-    if (a.calibrated !== b.calibrated) return a.calibrated ? -1 : 1;
-    if (a.relative !== b.relative) return b.relative - a.relative;
-    return a.model.localeCompare(b.model);
-  }), [models, byModel, baseRates]);
+  async function calibrate() {
+    setCalibrating(true);
+    try {
+      const res = await fetch("/api/rates/calibrate", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "校准失败");
+      const updated: string[] = data.updated ?? [];
+      toast.success(updated.length > 0 ? `校准完成，已更新：${updated.join("、")}` : "校准完成：暂无可校准的新数据");
+      setRateInfo(await loadRates());
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "校准失败");
+    } finally {
+      setCalibrating(false);
+    }
+  }
+
+  const rows = useMemo<RateRow[]>(() => {
+    const baseRates = rateInfo?.base ?? DEFAULT_BASE;
+    return models.map((model) => {
+      const info = rateInfo?.rates?.[model];
+      const rates: CreditRates = info ?? { ...baseRates };
+      const source: RateSource = info?.source ?? "estimated";
+      const calibrated = info?.calibrated ?? false;
+      const stat = byModel.find((item) => item.model === model);
+      const actualRatio = stat && stat.credits != null && stat.credits > 0 && stat.total_tokens != null
+        ? Math.round(stat.total_tokens / stat.credits)
+        : null;
+      return { model, rates, source, calibrated, relative: rates.input / baseRates.input, actualRatio };
+    }).sort((a, b) => {
+      if (a.calibrated !== b.calibrated) return a.calibrated ? -1 : 1;
+      if (a.relative !== b.relative) return b.relative - a.relative;
+      return a.model.localeCompare(b.model);
+    });
+  }, [models, byModel, rateInfo]);
 
   const calibratedCount = rows.filter((row) => row.calibrated).length;
 
@@ -88,11 +140,19 @@ export default function RatesPage() {
       </div>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle>积分费率与换算</CardTitle>
-          <span className="text-xs text-muted-foreground">
-            共 {rows.length} 个模型 · 实测校准 {calibratedCount} 个
-          </span>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>共 {rows.length} 个模型 · 实测 {calibratedCount} 个</span>
+            <span>
+              {rateInfo?.calibrated_at
+                ? `自动校准：${new Date(rateInfo.calibrated_at * 1000).toLocaleString("zh-CN", { hour12: false })}`
+                : "尚未自动校准（使用内置实测费率）"}
+            </span>
+            <Button variant="outline" size="sm" onClick={calibrate} disabled={calibrating}>
+              {calibrating ? "校准中..." : "立即校准"}
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -124,9 +184,15 @@ export default function RatesPage() {
                     </td>
                     <td className="px-3 py-4 tabular-nums">{row.actualRatio != null ? numberFormat.format(row.actualRatio) : "-"}</td>
                     <td className="px-5 py-4">
-                      {row.calibrated
-                        ? <Badge variant="outline" title="按商汤 Token Plan 账单实测反推的固定费率" className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">实测</Badge>
-                        : <Badge variant="outline" title={`暂按 ${BASE_MODEL} 费率估算，以商汤账单为准`}>估算</Badge>}
+                      {row.source === "estimated" && (
+                        <Badge variant="outline" title={`暂按 ${BASE_MODEL} 费率估算，以商汤账单为准`}>估算</Badge>
+                      )}
+                      {row.source === "auto" && (
+                        <Badge variant="outline" title="后台从商汤账单自动校准得到的费率" className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">自动校准</Badge>
+                      )}
+                      {row.source === "builtin" && (
+                        <Badge variant="outline" title="按商汤 Token Plan 账单实测反推的内置费率" className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">实测</Badge>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -147,8 +213,8 @@ export default function RatesPage() {
           <p>积分公式：积分 =（输入 Token − 缓存 Token）× 未缓存输入费率 + 缓存 Token × 缓存命中费率 + 输出 Token × 输出费率。</p>
           <p>「积分比」= 该模型未缓存输入费率 ÷ {BASE_MODEL} 未缓存输入费率（1.00× 为基准）；「1 积分 ≈ Token」按单一费率换算，不含缓存混合。</p>
           <p>「近 30 天实际 Token/积分」为该模型实际总 Token ÷ 总积分，受缓存命中与输入/输出比例影响，与理论换算会有差异。</p>
-          <p>实测费率为按商汤 Token Plan 账单（tokenplan/usage-records）反推的标定常量（写在程序中的固定费率，非每次实时拉取）；模型列表来自当前端点配额与日志，近 30 天实际值为数据库实时统计。</p>
-          <p>标注「估算」的模型暂无商汤账单实测费率，暂按 {BASE_MODEL} 费率计算，以商汤账单为准。</p>
+          <p>费率由后台定时（每 6 小时）从商汤 Token Plan 账单（tokenplan/usage-records）自动反推、校准并入库，页面显示最近校准时间；也可点「立即校准」手动触发。</p>
+          <p>标注「估算」的模型暂无足够账单样本可校准，暂按 {BASE_MODEL} 费率估算，以商汤账单为准。</p>
         </CardContent>
       </Card>
     </div>

@@ -182,6 +182,76 @@ async function requestPoolUsage(token: string): Promise<Response> {
   }
 }
 
+export interface UsageRecord {
+  request_time?: string;
+  api_key_id?: string;
+  model_id?: string;
+  input_tokens?: string;
+  output_tokens?: string;
+  cache_read_tokens?: string;
+  cache_write_tokens?: string;
+  total_tokens?: string;
+  total_credits?: string;
+}
+
+const USAGE_RECORDS_URL = "https://platform.sensenova.cn/lite/console/v1/tokenplan/usage-records";
+
+/** 拉取指定账号在时间窗口内的逐笔积分账单（分页；分页参数为 page_token）。 */
+export async function fetchEndpointUsageRecords(
+  endpoint: Endpoint,
+  startTime: number,
+  endTime: number,
+  maxRecords = 1000,
+): Promise<UsageRecord[]> {
+  if (!authorizationConfigured(endpoint))
+    throw new Error("Quota authorization is not configured");
+  let { token } = await getAccessToken(endpoint);
+
+  const fetchPage = async (pageToken?: string): Promise<Response> => {
+    const params = new URLSearchParams({
+      start_time: String(startTime),
+      end_time: String(endTime),
+      page_size: "200",
+    });
+    if (pageToken) params.set("page_token", pageToken);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      return await fetch(`${USAGE_RECORDS_URL}?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let response = await fetchPage();
+  if (response.status === 401) {
+    ({ token } = await getAccessToken(endpoint, true));
+    response = await fetchPage();
+  }
+
+  const records: UsageRecord[] = [];
+  while (true) {
+    if (!response.ok)
+      throw new Error(`Usage records request failed (${response.status})`);
+    const payload = (await response.json()) as {
+      records?: UsageRecord[];
+      next_page_token?: string;
+    };
+    records.push(...(payload.records ?? []));
+    const next = payload.next_page_token;
+    if (!next || records.length >= maxRecords) break;
+    response = await fetchPage(next);
+    if (response.status === 401) {
+      ({ token } = await getAccessToken(endpoint, true));
+      response = await fetchPage(next);
+    }
+  }
+  return records;
+}
+
 export async function getEndpointQuota(endpoint: Endpoint) {
   if (!authorizationConfigured(endpoint))
     return {
