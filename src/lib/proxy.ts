@@ -175,7 +175,9 @@ export async function proxyRequest(
 
   const healthyEndpoints = await getHealthyEndpoints(virtualKey?.endpoint_group);
   const availableEndpoints = await getAvailableEndpoints(virtualKey?.endpoint_group);
-  const candidateEndpoints = healthyEndpoints.length > 0 ? healthyEndpoints : availableEndpoints;
+  // 健康端点优先；其余 enabled 端点作为兜底（健康端点全部失败/限流时仍可尝试恢复中的端点）
+  const healthyIds = new Set(healthyEndpoints.map((endpoint) => endpoint.id));
+  const candidateEndpoints = [...healthyEndpoints, ...availableEndpoints.filter((endpoint) => !healthyIds.has(endpoint.id))];
   const planModelIds = requestInfo.model
     ? await Promise.all(candidateEndpoints.map(async endpoint => ({ endpoint, modelIds: await getEndpointPlanModelIds(endpoint) })))
     : candidateEndpoints.map(endpoint => ({ endpoint, modelIds: null }));
