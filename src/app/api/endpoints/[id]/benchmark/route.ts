@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { addLog, getEndpoint } from '@/lib/db';
 import { emitLog } from '@/lib/proxy';
 import { getEndpointPlanModelIds } from '@/lib/quota';
+import { isChatModelAvailable } from '@/lib/model-availability';
 import {
   rankBenchmarkResults,
   summarizeBenchmarkModel,
@@ -16,7 +17,6 @@ const REQUEST_TIMEOUT = Number(process.env.BENCHMARK_REQUEST_TIMEOUT_MS || 30000
 const REQUEST_DELAY_MS = Number(process.env.BENCHMARK_REQUEST_DELAY_MS || 800);
 const MAX_RATE_LIMIT_RETRIES = Number(process.env.BENCHMARK_RATE_LIMIT_RETRIES || 2);
 const TEST_MESSAGE = 'Hi, reply with one sentence.';
-const SKIP_MODELS = new Set(['sensenova-6.7-flash-lite']);
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
   const parsed = typeof value === 'number' ? value : Number(value);
@@ -266,7 +266,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   const planModelIds = await getEndpointPlanModelIds(target);
-  const unfilteredModels = [...new Set(models)].filter((model) => !SKIP_MODELS.has(model));
+  const unfilteredModels = [...new Set(models)].filter((model) => isChatModelAvailable(model));
   // 配额池过滤只作为“优先范围”；如果过滤后为空，回退到端点实际模型，
   // 否则会出现“单模型能测、一键却提示没有模型”的情况。
   const filteredModels = planModelIds

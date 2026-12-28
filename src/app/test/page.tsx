@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { isChatModelAvailable } from "@/lib/model-availability";
 import {
   CheckCircle2,
   Copy,
@@ -144,13 +145,8 @@ export default function TestPage() {
         const res = await fetch(`/api/endpoints/${selectedEndpoint}/models`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "获取模型失败");
-        const list =
-          data.data.filter(
-            (model: Model) => model.id !== "sensenova-6.7-flash-lite",
-          ) ??
-          data.filter(
-            (model: Model) => model.id !== "sensenova-6.7-flash-lite",
-          );
+        const rawModels: Model[] = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+        const list = rawModels.filter((model) => isChatModelAvailable(model.id));
         if (active) {
           setModels(list);
           setSelectedModel(list[0]?.id ?? "");

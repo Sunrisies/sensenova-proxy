@@ -47,7 +47,7 @@ function solve3x3(matrix: number[][], vector: number[]): number[] | null {
 /** 用逐笔账单最小二乘拟合：credits = 未缓存输入*input + 缓存命中*cacheRead + 输出*output */
 function fitRates(records: UsageRecord[]): CreditRates | null {
   const samples = records.map(toSample).filter((sample): sample is Sample => sample !== null);
-  if (samples.length < 4) return null;
+  if (samples.length < 3) return null;
   const matrix = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const vector = [0, 0, 0];
   for (const { x1, x2, x3, y } of samples) {

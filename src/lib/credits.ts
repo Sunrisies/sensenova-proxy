@@ -17,6 +17,7 @@ export interface CreditRates {
 const MODEL_RATES: Record<string, CreditRates> = {
   'sensenova-6.9-flash': { input: 0.0052, cacheRead: 0.000104, output: 0.0104 },
   'sensenova-6.8-flash-lite': { input: 0.002, cacheRead: 0.0004, output: 0.002 },
+  'deepseek-flash': { input: 0.004, cacheRead: 0.00008, output: 0.008 },
 };
 
 // 未收录的模型先按 6.9-flash 费率估算（同属通用积分池，偏保守）

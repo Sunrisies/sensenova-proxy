@@ -20,7 +20,8 @@ async function checkEndpointHealth(endpoint: { id: string; url: string; api_key:
     });
 
     clearTimeout(timeoutId);
-    return response.status !== 500;
+    // 2xx 视为健康；429 说明密钥有效只是限流，仍按可达处理；401/403/404/5xx 等视为不健康
+    return response.ok || response.status === 429;
   } catch {
     return false;
   }

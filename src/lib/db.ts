@@ -383,10 +383,12 @@ async function initializePool(): Promise<void> {
   await p.query(`
     CREATE TABLE IF NOT EXISTS app_meta (
       meta_key VARCHAR(100) PRIMARY KEY,
-      meta_value VARCHAR(255) NOT NULL,
+      meta_value TEXT NOT NULL,
       updated_at INT NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  // 旧库 meta_value 为 VARCHAR(255), 存不下多模型费率 JSON; 统一扩为 TEXT
+  await p.query('ALTER TABLE app_meta MODIFY COLUMN meta_value TEXT NOT NULL');
 
   await addColumnSafe(p, "ALTER TABLE endpoints ADD COLUMN endpoint_group VARCHAR(100) NOT NULL DEFAULT 'default' AFTER weight");
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN cached_tokens INT NULL AFTER total_tokens');
