@@ -10,6 +10,7 @@ import {
   KeyRound,
   FlaskConical,
   ChartColumnBig,
+  Coins,
   ScrollText,
   HeartPulse,
   Menu,
@@ -23,6 +24,7 @@ const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || 'dev';
 const NAV_ITEMS = [
   { href: "/", label: "仪表盘", icon: LayoutDashboard, section: "概览" },
   { href: "/stats", label: "用量统计", icon: ChartColumnBig, section: "概览" },
+  { href: "/rates", label: "模型积分比", icon: Coins, section: "概览" },
   { href: "/endpoints", label: "端点管理", icon: Network, section: "配置" },
   { href: "/keys", label: "代理 Key", icon: KeyRound, section: "配置" },
   { href: "/test", label: "测试", icon: FlaskConical, section: "诊断" },

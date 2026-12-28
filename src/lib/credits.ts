@@ -21,6 +21,15 @@ const MODEL_RATES: Record<string, CreditRates> = {
 // 未收录的模型先按 6.9-flash 费率估算（同属通用积分池，偏保守）
 const FALLBACK_RATES: CreditRates = MODEL_RATES['sensenova-6.9-flash'];
 
+export function getKnownCreditRates(): Record<string, CreditRates> {
+  return MODEL_RATES;
+}
+
+export function getModelCreditRates(model: string | undefined): { rates: CreditRates; calibrated: boolean } {
+  const known = model ? MODEL_RATES[model] : undefined;
+  return known ? { rates: known, calibrated: true } : { rates: FALLBACK_RATES, calibrated: false };
+}
+
 export function hasKnownCreditRates(model: string | undefined): boolean {
   return Boolean(model && MODEL_RATES[model]);
 }
