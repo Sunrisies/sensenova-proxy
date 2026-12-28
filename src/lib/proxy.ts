@@ -32,6 +32,38 @@ function describeFetchError(error: unknown): string {
   }
   return parts.join(': ');
 }
+
+/** 按 weight 加权随机排序：用于同优先级端点间分摊流量。 */
+function weightedShuffle<T extends { weight?: number }>(items: T[]): T[] {
+  const remaining = [...items];
+  const result: T[] = [];
+  while (remaining.length > 0) {
+    const weights = remaining.map((item) => Math.max(1, Number(item.weight) || 1));
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    let pick = Math.random() * total;
+    let index = remaining.length - 1;
+    for (let i = 0; i < remaining.length; i++) {
+      pick -= weights[i];
+      if (pick <= 0) { index = i; break; }
+    }
+    result.push(remaining.splice(index, 1)[0]);
+  }
+  return result;
+}
+
+/** 同优先级按 weight 加权随机排序，优先级升序分组。 */
+function orderEndpointsByWeight<T extends { priority: number; weight?: number }>(items: T[]): T[] {
+  const groups = new Map<number, T[]>();
+  for (const item of items) {
+    const list = groups.get(item.priority);
+    if (list) list.push(item);
+    else groups.set(item.priority, [item]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => a - b)
+    .flatMap(([, group]) => weightedShuffle(group));
+}
+
 function debugLog(msg: string) {
   console.log(`[${new Date().toISOString()}] ${msg}`);
 }
@@ -175,9 +207,12 @@ export async function proxyRequest(
 
   const healthyEndpoints = await getHealthyEndpoints(virtualKey?.endpoint_group);
   const availableEndpoints = await getAvailableEndpoints(virtualKey?.endpoint_group);
-  // 健康端点优先；其余 enabled 端点作为兜底（健康端点全部失败/限流时仍可尝试恢复中的端点）
+  // 健康端点优先（同优先级按 weight 加权随机分摊流量）；其余 enabled 端点作为兜底
   const healthyIds = new Set(healthyEndpoints.map((endpoint) => endpoint.id));
-  const candidateEndpoints = [...healthyEndpoints, ...availableEndpoints.filter((endpoint) => !healthyIds.has(endpoint.id))];
+  const candidateEndpoints = [
+    ...orderEndpointsByWeight(healthyEndpoints),
+    ...orderEndpointsByWeight(availableEndpoints.filter((endpoint) => !healthyIds.has(endpoint.id))),
+  ];
   const planModelIds = requestInfo.model
     ? await Promise.all(candidateEndpoints.map(async endpoint => ({ endpoint, modelIds: await getEndpointPlanModelIds(endpoint) })))
     : candidateEndpoints.map(endpoint => ({ endpoint, modelIds: null }));
@@ -259,6 +294,8 @@ export async function proxyRequest(
 
   let lastError: string | undefined;
   let switched = false;
+  let attempted = 0;
+  let rateLimitedOnly = true;
   const switchChain: string[] = [];
   // 同一域名的端点共享网络链路: 一次网络级失败后不再对同域名端点重复等待
   const failedHosts = new Set<string>();
@@ -292,12 +329,14 @@ export async function proxyRequest(
       });
 
       clearTimeout(timeoutId);
+      attempted += 1;
       debugLog(`[PROXY] response status=${response.status}`);
       switchChain.push(`${endpoint.name} (${response.status})`);
 
       if (response.status === 429 || response.status === 500) {
         const errorText = await response.text().catch(() => 'Unknown error');
         if (response.status === 500) {
+          rateLimitedOnly = false;
           await markUnhealthy(endpoint.id);
         } else {
           await markRateLimited(endpoint.id);
@@ -512,6 +551,8 @@ export async function proxyRequest(
         headers: responseHeaders,
       });
     } catch (error: unknown) {
+      attempted += 1;
+      rateLimitedOnly = false;
       const errorMessage = describeFetchError(error);
       debugLog(`[PROXY] error: ${errorMessage}`);
       switchChain.push(`${endpoint.name} (network error)`);
@@ -525,6 +566,8 @@ export async function proxyRequest(
   }
 
   releaseConcurrency?.();
+  const allRateLimited = attempted > 0 && rateLimitedOnly;
+  const finalStatus = allRateLimited ? 429 : 503;
   const duration = Date.now() - startTime;
   const logEntry = {
     endpoint_id: endpoints[0].id,
@@ -532,7 +575,7 @@ export async function proxyRequest(
     endpoint_name: endpoints[0].name,
     method,
     path,
-    status: 503,
+    status: finalStatus,
     duration,
     success: false,
     switched,
@@ -553,9 +596,11 @@ export async function proxyRequest(
   }
   emitLog({ ...stripCapture(logEntry), created_at: Math.floor(Date.now() / 1000) });
 
-  return new Response(JSON.stringify({ error: 'All endpoints failed' }), {
-    status: 503,
-    headers: { 'Content-Type': 'application/json' },
+  const finalHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (allRateLimited) finalHeaders['Retry-After'] = '60';
+  return new Response(JSON.stringify({ error: allRateLimited ? 'All endpoints rate limited' : 'All endpoints failed' }), {
+    status: finalStatus,
+    headers: finalHeaders,
   });
 }
 
