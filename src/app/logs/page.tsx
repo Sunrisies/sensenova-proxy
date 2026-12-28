@@ -60,6 +60,7 @@ interface LogEntry {
   reasoning_tokens?: number;
   audio_tokens?: number;
   token_estimated?: boolean;
+  credits?: number;
   switch_chain?: string;
   created_at: number;
   attempts?: { endpoint_name: string; status: number; success: boolean; error?: string }[];
@@ -245,6 +246,7 @@ function LogsView() {
                     <TableHead>类型</TableHead>
                     <TableHead>正文</TableHead>
                     <TableHead>Token</TableHead>
+                    <TableHead>积分</TableHead>
                     <TableHead>延迟</TableHead>
                     <TableHead className="text-right">时间</TableHead>
                   </TableRow>
@@ -335,6 +337,13 @@ function formatLatencyShort(log: LogEntry) {
   const total = `${(log.duration / 1000).toFixed(2)}s`;
   if (log.first_byte_ms == null) return total;
   return `${(log.first_byte_ms / 1000).toFixed(2)} / ${total}`;
+}
+
+function formatCredits(log: LogEntry) {
+  if (log.credits == null) return "-";
+  if (log.credits >= 100) return log.credits.toFixed(1);
+  if (log.credits >= 1) return log.credits.toFixed(2);
+  return log.credits.toFixed(3);
 }
 
 function shortenPath(path: string) {
@@ -501,12 +510,13 @@ function LogRow({ log }: { log: LogEntry }) {
             </div>
           )}
         </TableCell>
+        <TableCell className="tabular-nums text-muted-foreground" title={log.credits != null ? `${log.credits} 积分` : undefined}>{formatCredits(log)}</TableCell>
         <TableCell className="text-muted-foreground" title={formatLatency(log)}>{formatLatencyShort(log)}</TableCell>
         <TableCell className="text-right text-muted-foreground" title={formatTime(log.created_at)}>{formatTimeShort(log.created_at)}</TableCell>
       </TableRow>
       {hasDetail && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={10} className="whitespace-normal pt-0 text-xs">
+          <TableCell colSpan={11} className="whitespace-normal pt-0 text-xs">
             {log.error && (
               <div className="text-destructive" title={log.error}>{log.error}</div>
             )}

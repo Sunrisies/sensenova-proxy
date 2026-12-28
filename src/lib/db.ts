@@ -2,6 +2,7 @@ import mysql from 'mysql2/promise';
 import { v4 as uuidv4 } from 'uuid';
 import { encryptSecret, decryptSecret } from './crypto';
 import { BODY_CAPTURE_LIMIT_BYTES, parseCaptureEnv } from './capture';
+import { estimateCredits } from './credits';
 
 let pool: mysql.Pool | null = null;
 let initPromise: Promise<void> | null = null;
@@ -274,6 +275,7 @@ async function initializePool(): Promise<void> {
       reasoning_tokens INT,
       audio_tokens INT,
       token_estimated TINYINT(1) DEFAULT 0,
+      credits DOUBLE NULL,
       cost DOUBLE,
       switch_chain TEXT,
       is_test TINYINT(1) DEFAULT 0,
@@ -374,6 +376,7 @@ async function initializePool(): Promise<void> {
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN reasoning_tokens INT NULL AFTER cached_tokens');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN audio_tokens INT NULL AFTER reasoning_tokens');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN token_estimated TINYINT(1) DEFAULT 0 AFTER audio_tokens');
+  await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN credits DOUBLE NULL AFTER token_estimated');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN proxy_key_id VARCHAR(36) NULL AFTER endpoint_name');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN proxy_key_name VARCHAR(255) NULL AFTER proxy_key_id');
   await addColumnSafe(p, 'ALTER TABLE request_logs ADD COLUMN endpoint_group VARCHAR(100) NULL AFTER proxy_key_name');
@@ -591,6 +594,7 @@ export interface RequestLog {
   reasoning_tokens?: number;
   audio_tokens?: number;
   token_estimated?: boolean;
+  credits?: number;
   cost?: number;
   switch_chain?: string;
   is_test?: boolean;
@@ -819,10 +823,11 @@ export async function addLog(log: Omit<RequestLog, 'id' | 'created_at'> & Reques
   const id = uuidv4();
   const now = Math.floor(Date.now() / 1000);
   const clip = (value: string | undefined, max: number) => (value ? value.slice(0, max) : null);
+  const credits = log.credits ?? estimateCredits(log.model, log.prompt_tokens, log.cached_tokens, log.completion_tokens);
 
   await db.query(
-    `INSERT INTO request_logs (id, request_id, endpoint_id, endpoint_name, proxy_key_id, proxy_key_name, endpoint_group, method, path, status, duration, success, switched, error, model, stream, client_ip, user_agent, referer, origin, first_byte_ms, prompt_tokens, completion_tokens, total_tokens, cached_tokens, reasoning_tokens, audio_tokens, token_estimated, cost, switch_chain, is_test, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO request_logs (id, request_id, endpoint_id, endpoint_name, proxy_key_id, proxy_key_name, endpoint_group, method, path, status, duration, success, switched, error, model, stream, client_ip, user_agent, referer, origin, first_byte_ms, prompt_tokens, completion_tokens, total_tokens, cached_tokens, reasoning_tokens, audio_tokens, token_estimated, credits, cost, switch_chain, is_test, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id, log.request_id ?? null, log.endpoint_id, log.endpoint_name, log.proxy_key_id ?? null, log.proxy_key_name ?? null, log.endpoint_group ?? null,
       log.method, log.path, log.status,
@@ -833,6 +838,7 @@ export async function addLog(log: Omit<RequestLog, 'id' | 'created_at'> & Reques
       log.completion_tokens ?? null, log.total_tokens ?? null,
       log.cached_tokens ?? null, log.reasoning_tokens ?? null, log.audio_tokens ?? null,
       log.token_estimated ? 1 : 0,
+      credits ?? null,
       log.cost ?? null, log.switch_chain ?? null, log.is_test ? 1 : 0, now,
     ]
   );
@@ -976,6 +982,7 @@ export async function getLogs(page: number, pageSize: number): Promise<{ logs: R
     reasoning_tokens: r.reasoning_tokens !== null ? Number(r.reasoning_tokens) : undefined,
     audio_tokens: r.audio_tokens !== null ? Number(r.audio_tokens) : undefined,
     token_estimated: Boolean(r.token_estimated),
+    credits: r.credits !== null && r.credits !== undefined ? Number(r.credits) : undefined,
     cost: r.cost ? Number(r.cost) : undefined,
     switch_chain: r.switch_chain ? String(r.switch_chain) : undefined,
     is_test: Boolean(r.is_test),

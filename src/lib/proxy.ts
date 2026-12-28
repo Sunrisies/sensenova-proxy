@@ -1,6 +1,7 @@
 import { getHealthyEndpoints, getAvailableEndpoints, getProxyKeyByHash, markUnhealthy, markHealthy, markRateLimited, addLog, addRequestAttempt, updateRequestAttempt, getCaptureConfig } from './db';
 import { v4 as uuidv4 } from 'uuid';
 import { estimatePromptTokens, usageWithFallback } from './tokens';
+import { estimateCredits } from './credits';
 import { acquireConcurrency, hashProxyKey } from './proxy-access';
 import { getEndpointPlanModelIds } from './quota';
 import { captureRequestBody } from './capture';
@@ -8,6 +9,29 @@ import { captureRequestBody } from './capture';
 const REQUEST_TIMEOUT = Number(process.env.PROXY_REQUEST_TIMEOUT_MS || 120000);
 const STREAM_IDLE_TIMEOUT = Number(process.env.PROXY_STREAM_IDLE_TIMEOUT_MS || 120000);
 const MAX_OUTPUT_TEXT = 1024 * 1024; // 1MiB: 超出后仅计数不存内容, 防超长流内存膨胀
+
+function hostOf(url: string): string {
+  try { return new URL(url).host.toLowerCase(); } catch { return ''; }
+}
+
+/** Node 的 fetch 只抛 "fetch failed", 真正原因在 cause 里; 提取出来写日志便于排查 */
+function describeFetchError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const parts = [error.message];
+  let cause: unknown = (error as Error & { cause?: unknown }).cause;
+  for (let depth = 0; cause && depth < 3; depth++) {
+    if (cause instanceof Error) {
+      const code = (cause as Error & { code?: string }).code;
+      const detail = code || cause.message;
+      if (detail && !parts.includes(detail)) parts.push(detail);
+      cause = (cause as Error & { cause?: unknown }).cause;
+    } else {
+      if (!parts.includes(String(cause))) parts.push(String(cause));
+      break;
+    }
+  }
+  return parts.join(': ');
+}
 function debugLog(msg: string) {
   console.log(`[${new Date().toISOString()}] ${msg}`);
 }
@@ -234,9 +258,16 @@ export async function proxyRequest(
   let lastError: string | undefined;
   let switched = false;
   const switchChain: string[] = [];
+  // 同一域名的端点共享网络链路: 一次网络级失败后不再对同域名端点重复等待
+  const failedHosts = new Set<string>();
 
   for (let attempt = 0; attempt < endpoints.length; attempt++) {
     const endpoint = endpoints[attempt % endpoints.length];
+    const endpointHost = hostOf(endpoint.url);
+    if (endpointHost && failedHosts.has(endpointHost)) {
+      switchChain.push(`${endpoint.name} (同域名已失败,跳过)`);
+      continue;
+    }
     const cleanPath = path.replace(/^v1\//, '');
     const query = new URL(request.url).search;
     const targetUrl = `${endpoint.url}/${cleanPath}${query}`;
@@ -380,6 +411,7 @@ export async function proxyRequest(
             error: error ?? baseLog.error,
             first_byte_ms: firstByteMs,
             ...usage,
+            credits: estimateCredits(baseLog.model, usage.prompt_tokens, usage.cached_tokens, usage.completion_tokens),
           };
           try {
             await addLog(completed);
@@ -463,7 +495,7 @@ export async function proxyRequest(
         } catch {
         }
       }
-      const logEntry = { ...baseLog, ...usage };
+      const logEntry = { ...baseLog, ...usage, credits: estimateCredits(baseLog.model, usage.prompt_tokens, usage.cached_tokens, usage.completion_tokens) };
       try {
         await addLog(logEntry);
       } catch (logError) {
@@ -478,9 +510,10 @@ export async function proxyRequest(
         headers: responseHeaders,
       });
     } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      const errorMessage = describeFetchError(error);
       debugLog(`[PROXY] error: ${errorMessage}`);
       switchChain.push(`${endpoint.name} (network error)`);
+      if (endpointHost) failedHosts.add(endpointHost);
       await markUnhealthy(endpoint.id);
       await safeAddRequestAttempt({ request_id: requestId, endpoint_id: endpoint.id, endpoint_name: endpoint.name, method, path, status: 0, duration: Date.now() - startTime, success: false, error: errorMessage, model: requestInfo.model });
       lastError = errorMessage;
