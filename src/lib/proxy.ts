@@ -5,6 +5,7 @@ import { estimateCredits } from './credits';
 import { acquireConcurrency, hashProxyKey } from './proxy-access';
 import { getEndpointPlanModelIds } from './quota';
 import { captureRequestBody } from './capture';
+import { createHash } from 'node:crypto';
 
 const REQUEST_TIMEOUT = Number(process.env.PROXY_REQUEST_TIMEOUT_MS || 120000);
 const STREAM_IDLE_TIMEOUT = Number(process.env.PROXY_STREAM_IDLE_TIMEOUT_MS || 120000);
@@ -62,6 +63,58 @@ function orderEndpointsByWeight<T extends { priority: number; weight?: number }>
   return [...groups.entries()]
     .sort(([a], [b]) => a - b)
     .flatMap(([, group]) => weightedShuffle(group));
+}
+
+// --- 会话亲和（粘性）路由: 同一会话/前缀固定到同一账号以吃满该账号的隐式前缀缓存 ---
+const AFFINITY_TTL_MS = Number(process.env.PROXY_AFFINITY_TTL_MS || 30 * 60 * 1000);
+const AFFINITY_MAX_ENTRIES = Number(process.env.PROXY_AFFINITY_MAX_ENTRIES || 5000);
+const affinityStore = new Map<string, { endpointId: string; at: number }>();
+
+function deriveAffinityKey(request: Request, parsedBody: Record<string, unknown> | undefined, model?: string): string {
+  const body = parsedBody ?? {};
+  const headerKey = request.headers.get("x-affinity-key") ?? request.headers.get("x-session-id") ?? request.headers.get("x-conversation-id");
+  const cacheKey = typeof body.prompt_cache_key === "string" && body.prompt_cache_key.trim() ? `pc:${body.prompt_cache_key.trim()}` : undefined;
+  const userKey = typeof body.user === "string" && body.user.trim() ? `user:${body.user.trim()}` : undefined;
+  const explicit = cacheKey ?? (headerKey?.trim() ? `h:${headerKey.trim()}` : undefined) ?? userKey;
+  if (explicit) return `${model ?? ""}:${explicit}`;
+  const messages = Array.isArray(body.messages) ? body.messages : undefined;
+  if (!messages || messages.length === 0) return "";
+  const firstMessages = messages.slice(0, 2).map((message) => {
+    if (!message || typeof message !== "object") return String(message ?? "");
+    const record = message as Record<string, unknown>;
+    const role = typeof record.role === "string" ? record.role : "";
+    const content = typeof record.content === "string" ? record.content : JSON.stringify(record.content ?? "");
+    return `${role}:${content.slice(0, 16000)}`;
+  }).join("\n");
+  return `${model ?? ""}:${createHash("sha1").update(firstMessages).digest("hex").slice(0, 16)}`;
+}
+
+function getAffinityEndpoint(key: string): string | undefined {
+  if (!key) return undefined;
+  const entry = affinityStore.get(key);
+  if (!entry) return undefined;
+  if (Date.now() - entry.at > AFFINITY_TTL_MS) {
+    affinityStore.delete(key);
+    return undefined;
+  }
+  return entry.endpointId;
+}
+
+function rememberAffinity(key: string, endpointId: string): void {
+  if (!key) return;
+  const now = Date.now();
+  if (affinityStore.size >= AFFINITY_MAX_ENTRIES) {
+    for (const [mapKey, entry] of affinityStore) {
+      if (now - entry.at > AFFINITY_TTL_MS) affinityStore.delete(mapKey);
+    }
+    while (affinityStore.size >= AFFINITY_MAX_ENTRIES) {
+      const oldest = affinityStore.keys().next().value;
+      if (oldest === undefined) break;
+      affinityStore.delete(oldest);
+    }
+  }
+  affinityStore.delete(key);
+  affinityStore.set(key, { endpointId, at: now });
 }
 
 function debugLog(msg: string) {
@@ -216,10 +269,17 @@ export async function proxyRequest(
   const planModelIds = requestInfo.model
     ? await Promise.all(candidateEndpoints.map(async endpoint => ({ endpoint, modelIds: await getEndpointPlanModelIds(endpoint) })))
     : candidateEndpoints.map(endpoint => ({ endpoint, modelIds: null }));
-  const endpoints = requestInfo.model
+  const baseEndpoints = requestInfo.model
     ? planModelIds.filter(({ modelIds }) => !modelIds || modelIds.includes(requestInfo.model!)).map(({ endpoint }) => endpoint)
     : candidateEndpoints;
-  debugLog(`[PROXY] method=${method} path=${path} healthyEndpoints=${healthyEndpoints.length} availableEndpoints=${availableEndpoints.length} model=${requestInfo.model ?? 'none'} routedEndpoints=${endpoints.length}`);
+  // 会话亲和: 该会话/前缀之前落在某个端点且该端点仍可用时，优先继续走它以命中前缀缓存
+  const affinityKey = deriveAffinityKey(request, parsedBody, requestInfo.model);
+  const stickyEndpointId = affinityKey ? getAffinityEndpoint(affinityKey) : undefined;
+  const stickyIndex = stickyEndpointId ? baseEndpoints.findIndex((endpoint) => endpoint.id === stickyEndpointId) : -1;
+  const endpoints = stickyIndex > 0
+    ? [baseEndpoints[stickyIndex], ...baseEndpoints.filter((_, index) => index !== stickyIndex)]
+    : baseEndpoints;
+  debugLog(`[PROXY] method=${method} path=${path} healthyEndpoints=${healthyEndpoints.length} availableEndpoints=${availableEndpoints.length} model=${requestInfo.model ?? 'none'} routedEndpoints=${endpoints.length} affinity=${stickyIndex >= 0 ? endpoints[0]?.name : 'new'}`);
 
   if (requestInfo.model && endpoints.length === 0) {
     releaseConcurrency?.();
@@ -352,6 +412,7 @@ export async function proxyRequest(
 
       const duration = Date.now() - startTime;
       await markHealthy(endpoint.id);
+      if (affinityKey) rememberAffinity(affinityKey, endpoint.id);
 
       const baseLog = {
         endpoint_id: endpoint.id,
