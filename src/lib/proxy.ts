@@ -203,6 +203,12 @@ export async function proxyRequest(
   let body: ArrayBuffer | null = null;
   if (method !== 'GET' && method !== 'HEAD') {
     body = await request.arrayBuffer();
+    const declaredLength = Number(request.headers.get('content-length'));
+    if (Number.isFinite(declaredLength) && declaredLength > 0 && body.byteLength !== declaredLength) {
+      // 请求体不完整（客户端中断或上游中间层截断）: 直接 400，不转发上游，也不影响端点健康状态
+      console.warn(`[PROXY] request body length mismatch: declared=${declaredLength} received=${body.byteLength}`);
+      return Response.json({ error: 'Request body incomplete or truncated' }, { status: 400 });
+    }
   }
 
   let capturedRequest: ReturnType<typeof captureRequestBody> | null = null;
@@ -214,9 +220,11 @@ export async function proxyRequest(
   }
 
   const headers = new Headers();
+  // 不转发请求体长度/逐跳相关头: 由 undici 按实际 body 自动计算 content-length,
+  // 避免请求体被截断或改写后出现 content-length 不匹配
+  const skippedHeaders = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'expect', 'keep-alive']);
   request.headers.forEach((value, key) => {
-    const lower = key.toLowerCase();
-    if (lower !== 'host' && lower !== 'connection') {
+    if (!skippedHeaders.has(key.toLowerCase())) {
       headers.set(key, value);
     }
   });
