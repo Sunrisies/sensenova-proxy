@@ -46,7 +46,7 @@ test("用量统计显示缓存命中率 KPI 与模型明细", async ({ page }) =
   await expect(page.getByText("缓存命中率").first()).toBeVisible();
   await expect(page.getByText("25.0%").first()).toBeVisible();
 
-  const table = page.locator("table");
+  const table = page.locator("table").first();
   await expect(table).toContainText("缓存命中率");
   await expect(table).toContainText("250");
   await expect(table).toContainText("25.0%");

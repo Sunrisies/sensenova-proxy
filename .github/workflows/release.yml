@@ -1,0 +1,238 @@
+name: Build Release
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches:
+      - main
+      - master
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '手动演练的版本名（留空则 manual-<短 SHA>；仅构建并上传 artifacts，不发布/不打标签）'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare release plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      should_release: ${{ steps.meta.outputs.should_release }}
+      commit: ${{ steps.meta.outputs.commit }}
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Resolve version and release guard
+        id: meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          WR_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          COMMIT="${WR_HEAD_SHA:-${GITHUB_SHA:-}}"
+          echo "commit=${COMMIT}" >> "${GITHUB_OUTPUT}"
+
+          # 手动演练：只构建 artifacts，不打标签、不发布 Release
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            if [[ -n "${INPUT_VERSION:-}" ]]; then
+              version="${INPUT_VERSION}"
+            else
+              version="manual-${COMMIT:0:7}"
+            fi
+            version="${version//[^A-Za-z0-9._-]/-}"
+            echo "version=${version}" >> "${GITHUB_OUTPUT}"
+            echo "release_tag=" >> "${GITHUB_OUTPUT}"
+            echo "should_release=false" >> "${GITHUB_OUTPUT}"
+            echo "手动演练：version=${version}，仅构建并上传 artifacts，不发布/不打标签"
+            exit 0
+          fi
+
+          git fetch --tags --force origin >/dev/null 2>&1 || true
+
+          # 手动推送标签 v<时间戳>：校验标签格式与指向的提交
+          if [[ "${EVENT_NAME}" == "push" && "${REF_TYPE:-}" == "tag" ]]; then
+            tag="${REF_NAME:-}"
+            if [[ ! "${tag}" =~ ^v[0-9]{8,20}$ ]]; then
+              echo "标签 ${tag} 不是 v<时间戳> 格式，拒绝发布" >&2
+              exit 1
+            fi
+            tag_commit="$(git rev-parse -q --verify "refs/tags/${tag}^{commit}" 2>/dev/null || true)"
+            if [[ "${tag_commit}" != "${COMMIT}" ]]; then
+              echo "标签 ${tag} 指向 ${tag_commit:-<不存在>}，与目标提交 ${COMMIT} 不一致，拒绝发布" >&2
+              exit 1
+            fi
+            if gh release view "${tag}" --repo "${REPO}" >/dev/null 2>&1; then
+              echo "Release ${tag} 已存在，跳过重复发布"
+              echo "version=${tag}" >> "${GITHUB_OUTPUT}"
+              echo "release_tag=${tag}" >> "${GITHUB_OUTPUT}"
+              echo "should_release=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            echo "version=${tag}" >> "${GITHUB_OUTPUT}"
+            echo "release_tag=${tag}" >> "${GITHUB_OUTPUT}"
+            echo "should_release=true" >> "${GITHUB_OUTPUT}"
+            echo "准备发布 ${tag}（提交 ${COMMIT}）"
+            exit 0
+          fi
+
+          # CI 在 main 上通过后：同一提交已打过标签则视为已发布，跳过（防重复发布）
+          existing_tag="$(git tag --points-at "${COMMIT}" | head -n 1 || true)"
+          if [[ -n "${existing_tag}" ]]; then
+            echo "提交 ${COMMIT} 已有标签 ${existing_tag}，跳过自动发布（防止重复发布）"
+            echo "version=${existing_tag}" >> "${GITHUB_OUTPUT}"
+            echo "release_tag=${existing_tag}" >> "${GITHUB_OUTPUT}"
+            echo "should_release=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # 沿用 deploy/push.sh 的时间戳版本方案，每次发布天然是新版本
+          tag="v$(date -u +%Y%m%d%H%M%S)"
+          echo "version=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "release_tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "should_release=true" >> "${GITHUB_OUTPUT}"
+          echo "准备发布 ${tag}（提交 ${COMMIT}）"
+
+  build:
+    name: Build Docker image
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch' || needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET_COMMIT: ${{ needs.prepare.outputs.commit }}
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+
+      - name: Build image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build \
+            --build-arg APP_VERSION="${PACKAGE_VERSION}" \
+            --build-arg GIT_COMMIT="${TARGET_COMMIT:0:7}" \
+            -t "sensenova-proxy:${PACKAGE_VERSION}" .
+
+      - name: Package image and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkg="sensenova-proxy-${PACKAGE_VERSION}-linux-amd64"
+          mkdir -p dist
+          docker save "sensenova-proxy:${PACKAGE_VERSION}" | gzip -9 > "dist/${pkg}.tar.gz"
+          (cd dist && sha256sum "${pkg}.tar.gz" > "${pkg}.tar.gz.sha256")
+          printf 'version=%s\ncommit=%s\nimage=sensenova-proxy:%s\n' \
+            "${PACKAGE_VERSION}" "${TARGET_COMMIT}" "${PACKAGE_VERSION}" > dist/release-info.txt
+          ls -l dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish Release
+    runs-on: ubuntu-latest
+    needs:
+      - prepare
+      - build
+    if: github.event_name != 'workflow_dispatch' && needs.prepare.outputs.should_release == 'true'
+    permissions:
+      contents: write
+    env:
+      PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+      TARGET_COMMIT: ${{ needs.prepare.outputs.commit }}
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          for f in *.sha256; do
+            sha256sum -c "${f}"
+          done
+
+      - name: Ensure release tag without overwriting existing tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin --tags --force
+          existing="$(git rev-parse -q --verify "refs/tags/${RELEASE_TAG}^{commit}" 2>/dev/null || true)"
+          if [[ -n "${existing}" ]]; then
+            if [[ "${existing}" != "${TARGET_COMMIT}" ]]; then
+              echo "标签 ${RELEASE_TAG} 已存在且指向 ${existing}，与目标提交 ${TARGET_COMMIT} 不同；拒绝覆盖" >&2
+              exit 1
+            fi
+            echo "标签 ${RELEASE_TAG} 已存在并指向目标提交 ${TARGET_COMMIT}"
+          else
+            git tag "${RELEASE_TAG}" "${TARGET_COMMIT}"
+            git push origin "refs/tags/${RELEASE_TAG}"
+            echo "已创建并推送标签 ${RELEASE_TAG} -> ${TARGET_COMMIT}（GITHUB_TOKEN 推送不会触发下游 workflow，本流程继续完成发布）"
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.release_tag }}
+          name: ${{ needs.prepare.outputs.release_tag }}
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            ## 发布产物
+
+            - `sensenova-proxy-<版本>-linux-amd64.tar.gz`：`docker save` 导出的镜像归档（Next.js standalone 运行时）
+            - `*.sha256`：归档校验和
+            - `release-info.txt`：版本、提交、镜像标签
+
+            ## 部署说明
+
+            本流程只发布 GitHub Release 产物，不自动部署到服务器。部署仍由本机执行 `deploy/push.sh`（构建镜像、推送 registry、SSH 重建容器并健康检查）。
+
+            如需直接用本归档部署：在服务器上 `docker load -i sensenova-proxy-<版本>-linux-amd64.tar.gz`，再按 `deploy/push.sh` 中的 `docker run` 参数启动容器。

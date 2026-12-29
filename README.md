@@ -160,9 +160,23 @@ curl -X POST http://localhost:3000/v1/chat/completions \
 
 ```bash
 npm run lint
-npx tsc --noEmit
-npm run test:e2e   # Playwright e2e（e2e/ 目录）
+npm run typecheck   # = npx tsc --noEmit
+npm run build
+npm run test:e2e    # Playwright e2e（e2e/ 目录）
 ```
+
+以上命令在 GitHub Actions 中自动执行：`.github/workflows/ci.yml` 会在每个 PR 以及 push 到 `main`/`master` 时运行 lint、typecheck、build 和 Playwright e2e（e2e 使用不可达的 MySQL 端口，不依赖真实数据库）。CI 失败时会上传 `test-results/` 便于排查。
+
+## CI 与发布产物
+
+`.github/workflows/release.yml` 参照 `git-repo-scanner` 的发布流程，但产物是本项目的 Docker 镜像：
+
+- **触发**：`main`/`master` 上的 CI 成功后自动发布；也可手动推送 `v<时间戳>` 标签，或在 Actions 页手动触发演练（只构建并上传 artifacts，不发布、不打标签）。
+- **版本号**：沿用 `deploy/push.sh` 的时间戳方案，`v<UTC 时间戳>`（如 `v20261229134444`），每次发布天然是新版本；同一提交已有标签时跳过，防止重复发布。
+- **构建**：在 GitHub runner 上 `docker build`（注入 `APP_VERSION`/`GIT_COMMIT`），导出 `sensenova-proxy-<版本>-linux-amd64.tar.gz` 并生成 `.sha256` 校验和与 `release-info.txt`。
+- **发布**：创建并推送标签，发布 GitHub Release，附带镜像归档、校验和与部署说明。
+
+发布产物只是归档，**不会自动部署到服务器**；部署仍由本机执行 `deploy/push.sh`（服务器凭据不进入 GitHub）。
 
 ## 项目结构
 
@@ -202,6 +216,9 @@ npm run test:e2e   # Playwright e2e（e2e/ 目录）
 │   ├── push.sh                        # 构建 + 推送 + 远程部署脚本
 │   └── deploy.local.env.example       # 部署配置模板
 ├── e2e/                               # Playwright e2e 用例
+├── .github/workflows/
+│   ├── ci.yml                          # lint / typecheck / build / e2e
+│   └── release.yml                     # 时间戳版本 + GitHub Release 镜像产物
 ├── Dockerfile
 ├── docker-compose.yml
 └── .env.example
