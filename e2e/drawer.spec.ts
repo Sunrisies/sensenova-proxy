@@ -54,7 +54,9 @@ test("打开后焦点进入抽屉，Tab 在抽屉内循环", async ({ page }) =>
       if (dlg.contains(active)) return { where: "inside", info: "" };
       if (active.tagName === "BODY") return { where: "guard", info: "" };
       if (active.tagName === "SPAN" && active.getAttribute("tabindex") === "-1") return { where: "guard", info: "" };
-      if (active.id === "nextjs-portal" || active.closest("#nextjs-portal")) return { where: "guard", info: "" };
+      if (active.id === "nextjs-portal" || active.tagName === "NEXTJS-PORTAL" || active.closest("#nextjs-portal, nextjs-portal")) {
+        return { where: "guard", info: "" };
+      }
       // 浏览器地址栏/外部 UI 会让 activeElement 临时变为 body 的父级或 iframe 哨兵；
       // 这里只关心背景应用交互元素，Base UI 焦点哨兵一律视为 guard。
       if (active.hasAttribute("data-base-ui-focus-guard") || active.hasAttribute("data-base-ui-focus-sentinel")) {
