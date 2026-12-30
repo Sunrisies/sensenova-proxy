@@ -148,10 +148,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          command -v zstd >/dev/null || { echo "zstd 未安装，无法打包" >&2; exit 1; }
           pkg="sensenova-proxy-${PACKAGE_VERSION}-linux-amd64"
           mkdir -p dist
-          docker save "sensenova-proxy:${PACKAGE_VERSION}" | gzip -9 > "dist/${pkg}.tar.gz"
-          (cd dist && sha256sum "${pkg}.tar.gz" > "${pkg}.tar.gz.sha256")
+          # zstd 比 gzip 小约 1/3，且 docker load 原生支持（Docker 23+）
+          docker save "sensenova-proxy:${PACKAGE_VERSION}" | zstd -19 -T0 -q -o "dist/${pkg}.tar.zst"
+          (cd dist && sha256sum "${pkg}.tar.zst" > "${pkg}.tar.zst.sha256")
           printf 'version=%s\ncommit=%s\nimage=sensenova-proxy:%s\n' \
             "${PACKAGE_VERSION}" "${TARGET_COMMIT}" "${PACKAGE_VERSION}" > dist/release-info.txt
           ls -l dist
@@ -227,7 +229,7 @@ jobs:
           body: |
             ## 发布产物
 
-            - `sensenova-proxy-<版本>-linux-amd64.tar.gz`：`docker save` 导出的镜像归档（Next.js standalone 运行时）
+            - `sensenova-proxy-<版本>-linux-amd64.tar.zst`：`docker save` 导出、zstd 压缩的镜像归档（Next.js standalone 运行时）
             - `*.sha256`：归档校验和
             - `release-info.txt`：版本、提交、镜像标签
 
@@ -235,4 +237,4 @@ jobs:
 
             本流程只发布 GitHub Release 产物，不自动部署到服务器。部署仍由本机执行 `deploy/push.sh`（构建镜像、推送 registry、SSH 重建容器并健康检查）。
 
-            如需直接用本归档部署：在服务器上 `docker load -i sensenova-proxy-<版本>-linux-amd64.tar.gz`，再按 `deploy/push.sh` 中的 `docker run` 参数启动容器。
+            如需直接用本归档部署：在服务器上 `docker load -i sensenova-proxy-<版本>-linux-amd64.tar.zst`（Docker 23+ 原生支持 zstd；旧版本可用 `zstd -d <归档> -c | docker load`），再按 `deploy/push.sh` 中的 `docker run` 参数启动容器。

@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import { v4 as uuidv4 } from 'uuid';
 import { encryptSecret, decryptSecret } from './crypto';
+import { hashProxyKey } from './proxy-access';
 import { BODY_CAPTURE_LIMIT_BYTES, parseCaptureEnv } from './capture';
 import { estimateCredits, setCalibratedCreditRates, type CreditRates } from './credits';
 
@@ -530,8 +531,9 @@ function normalizeProxyKey(row: Record<string, unknown>, includeSecret = false):
   let allowed_models: string[] = [];
   try { allowed_models = row.allowed_models ? JSON.parse(String(row.allowed_models)) : []; } catch { /* legacy malformed configuration */ }
   const keyHash = String(row.key_hash);
+  const hasStoredSecret = Boolean(row.secret_key);
   let secretKey = '';
-  if (includeSecret && row.secret_key) {
+  if (includeSecret && hasStoredSecret) {
     try { secretKey = decryptSecret(String(row.secret_key)); } catch { secretKey = ''; }
   }
   return {
@@ -540,7 +542,7 @@ function normalizeProxyKey(row: Record<string, unknown>, includeSecret = false):
     key_hash: redactProxyKey(keyHash),
     masked_key_display: String(row.key_display || (secretKey ? formatProxyKeyDisplay(secretKey) : `sk-snp-${keyHash.slice(0, 12)}…${keyHash.slice(-4)}`)),
     secret_key: secretKey || undefined,
-    secret_available: Boolean(secretKey),
+    secret_available: includeSecret ? Boolean(secretKey) : hasStoredSecret,
     allowed_models,
     endpoint_group: String(row.endpoint_group || 'default'),
     max_concurrent: Number(row.max_concurrent),
@@ -597,6 +599,14 @@ export async function updateProxyKey(id: string, input: UpdateProxyKeyInput): Pr
   values.push(id);
   await db.query(`UPDATE proxy_keys SET ${updates.join(', ')} WHERE id = ?`, values);
   return getProxyKeyById(id);
+}
+
+export async function rotateProxyKeySecret(id: string, newSecret: string): Promise<ProxyKey | null> {
+  const db = await getDb();
+  const now = Math.floor(Date.now() / 1000);
+  const [result] = await db.query('UPDATE proxy_keys SET key_hash = ?, secret_key = ?, key_display = ?, updated_at = ? WHERE id = ?', [hashProxyKey(newSecret), encryptSecret(newSecret), formatProxyKeyDisplay(newSecret), now, id]);
+  if (!(result as { affectedRows: number }).affectedRows) return null;
+  return getProxyKeyById(id, true);
 }
 
 export async function deleteProxyKey(id: string): Promise<boolean> {

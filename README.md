@@ -132,7 +132,7 @@ curl -X POST http://localhost:3000/v1/chat/completions \
 | `POST` | `/api/endpoints/[id]/benchmark` | 批量基准测试（支持 NDJSON 流式进度） |
 | `GET/POST` | `/api/proxy-keys` | 代理 Key 列表 / 创建 |
 | `PUT/DELETE` | `/api/proxy-keys/[id]` | 编辑 / 删除代理 Key |
-| `GET` | `/api/proxy-keys/[id]/secret` | 获取代理 Key 明文（用于复制） |
+| `GET/POST` | `/api/proxy-keys/[id]/secret` | 获取代理 Key 明文（查看/复制）；POST 重新生成密钥（旧版本创建的 Key 无法找回明文时使用） |
 | `GET` | `/api/proxy-keys/models` | 按端点组读取可用模型 |
 | `GET` | `/api/usages` | 各端点配额池使用情况 |
 | `GET` | `/api/rates` | 各模型积分费率、来源、校准时间 |
@@ -173,7 +173,7 @@ npm run test:e2e    # Playwright e2e（e2e/ 目录）
 
 - **触发**：`main`/`master` 上的 CI 成功后自动发布；也可手动推送 `v<时间戳>` 标签，或在 Actions 页手动触发演练（只构建并上传 artifacts，不发布、不打标签）。
 - **版本号**：沿用 `deploy/push.sh` 的时间戳方案，`v<UTC 时间戳>`（如 `v20261229134444`），每次发布天然是新版本；同一提交已有标签时跳过，防止重复发布。
-- **构建**：在 GitHub runner 上 `docker build`（注入 `APP_VERSION`/`GIT_COMMIT`），导出 `sensenova-proxy-<版本>-linux-amd64.tar.gz` 并生成 `.sha256` 校验和与 `release-info.txt`。
+- **构建**：在 GitHub runner 上 `docker build`（注入 `APP_VERSION`/`GIT_COMMIT`），导出 `sensenova-proxy-<版本>-linux-amd64.tar.zst` 并生成 `.sha256` 校验和与 `release-info.txt`。镜像运行时基于 `node:26-alpine` 裁剪（只保留 node 二进制与 libstdc++/libgcc/libatomic，不含 npm/头文件/apk 缓存，并移除 standalone 中被 trace 的 sharp），压缩镜像约 62 MB；归档用 zstd -19 压缩约 41 MB，服务器上 `docker load -i <归档>` 直接加载（Docker 23+ 原生支持 zstd，旧版本用 `zstd -d <归档> -c | docker load`）。
 - **发布**：创建并推送标签，发布 GitHub Release，附带镜像归档、校验和与部署说明。
 
 发布产物只是归档，**不会自动部署到服务器**；部署仍由本机执行 `deploy/push.sh`（服务器凭据不进入 GitHub）。
