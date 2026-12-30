@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Activity } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
 import { ModelTrendCharts } from "@/components/model-trend-charts";
 
 interface EndpointStatus {
@@ -149,23 +151,16 @@ export default function Dashboard() {
 
   return (
     <div className="flex min-h-[calc(100vh-6.5rem)] flex-col gap-3 pb-4">
-      {/* 头部：紧凑单行 */}
-      <div className="flex shrink-0 items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-600 text-white shadow-md shadow-indigo-200">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 12h4l3-9 4 18 3-9h4" />
-            </svg>
-          </span>
-          <div>
-            <h1 className="text-lg font-semibold leading-tight tracking-tight text-foreground">端点配额总览</h1>
-            <p className="text-[11px] uppercase tracking-[0.18em] text-primary">SenseNova Proxy</p>
+      <PageHeader
+        icon={<Activity className="size-[18px]" />}
+        title="端点配额总览"
+        description="各端点健康状态、积分池余量与模型趋势"
+        actions={
+          <div className="text-[11px] text-muted-foreground">
+            每 60 秒刷新{lastUpdated && <span className="ml-1">· {lastUpdated.toLocaleTimeString("zh-CN")}</span>}
           </div>
-        </div>
-        <div className="text-[11px] text-muted-foreground">
-          每 60 秒刷新{lastUpdated && <span className="ml-1">· {lastUpdated.toLocaleTimeString("zh-CN")}</span>}
-        </div>
-      </div>
+        }
+      />
 
       <ModelTrendCharts compact />
 

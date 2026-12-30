@@ -10,6 +10,8 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Power,
+  PowerOff,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -36,6 +38,13 @@ interface ProxyKey {
   enabled: boolean;
   created_at: number;
 }
+interface PendingConfirm {
+  title: string;
+  description: string;
+  confirmText: string;
+  destructive?: boolean;
+  run: () => Promise<void> | void;
+}
 interface ModelResponse { data: string[]; endpoint_count: number; failures: string[]; }
 
 function formatCreatedAt(ts: number) {
@@ -46,12 +55,15 @@ function formatCreatedAt(ts: number) {
 
 export default function KeysPage() {
   const [keys, setKeys] = useState<ProxyKey[]>([]);
+  const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [issued, setIssued] = useState<{ secret: string; name?: string } | null>(null);
+  const [issued, setIssued] = useState<{ id: string; secret: string; name?: string } | null>(null);
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [form, setForm] = useState({ name: "", endpoint_group: "default", max_concurrent: 1 });
   const [models, setModels] = useState<string[]>([]);
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
@@ -60,7 +72,11 @@ export default function KeysPage() {
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
 
-  const load = () => fetch("/api/proxy-keys").then(res => res.json()).then(setKeys).catch(() => toast.error("获取代理 Key 失败"));
+  const load = () => fetch("/api/proxy-keys")
+    .then(res => res.json())
+    .then(data => { setKeys(Array.isArray(data) ? data : []); })
+    .catch(() => toast.error("获取代理 Key 失败"))
+    .finally(() => setLoading(false));
   useEffect(() => { load(); }, []);
 
   async function loadModels(group = form.endpoint_group, extra: string[] = []) {
@@ -111,17 +127,45 @@ export default function KeysPage() {
       if (editingId) {
         toast.success("代理 Key 已更新");
       } else {
-        setIssued({ secret: data.secret, name: data.name });
+        setIssued({ id: data.id, secret: data.secret, name: data.name });
         setRevealed(current => ({ ...current, [data.id]: data.secret }));
       }
       setOpen(false); setEditingId(null); resetForm(); load();
     } catch (error) { toast.error(error instanceof Error ? error.message : (editingId ? "更新失败" : "创建失败")); }
   }
 
-  async function remove(id: string) {
-    if (!confirm("删除后该 Key 将立即失效，确定继续？")) return;
-    const res = await fetch(`/api/proxy-keys/${id}`, { method: "DELETE" });
-    if (res.ok) { toast.success("代理 Key 已删除"); load(); } else toast.error("删除失败");
+  function requestRemove(key: ProxyKey) {
+    setPendingConfirm({
+      title: `删除「${key.name}」`,
+      description: "删除后该 Key 立即失效，使用它的客户端会收到 401。此操作不可撤销。",
+      confirmText: "删除",
+      destructive: true,
+      run: async () => {
+        const res = await fetch(`/api/proxy-keys/${key.id}`, { method: "DELETE" });
+        if (!res.ok) { toast.error("删除失败"); return; }
+        setIssued(current => (current && current.id === key.id ? null : current));
+        setRevealed(current => { const next = { ...current }; delete next[key.id]; return next; });
+        toast.success("代理 Key 已删除");
+        load();
+      },
+    });
+  }
+
+  async function toggleEnabled(key: ProxyKey) {
+    const next = !key.enabled;
+    try {
+      const res = await fetch(`/api/proxy-keys/${key.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: next }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      toast.success(next ? `「${key.name}」已启用` : `「${key.name}」已停用`);
+      load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "操作失败");
+    }
   }
 
   async function copySecret(key: ProxyKey) {
@@ -153,18 +197,34 @@ export default function KeysPage() {
     }
   }
 
-  async function rotateSecret(key: ProxyKey) {
-    if (!confirm("重新生成后旧密钥立即失效，使用该 Key 的客户端需要更新。确定继续？")) return;
+  function rotateSecret(key: ProxyKey) {
+    setPendingConfirm({
+      title: `重新生成「${key.name}」的密钥`,
+      description: "旧密钥会立即失效，使用该 Key 的客户端需要换成新密钥。明文之后仍可随时查看和复制。",
+      confirmText: "重新生成",
+      destructive: true,
+      run: async () => {
+        const res = await fetch(`/api/proxy-keys/${key.id}/secret`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        setIssued({ id: key.id, secret: data.secret, name: key.name });
+        setRevealed(current => ({ ...current, [key.id]: data.secret }));
+        toast.success("已重新生成密钥");
+        load();
+      },
+    });
+  }
+
+  async function runPendingConfirm() {
+    if (!pendingConfirm) return;
+    setConfirmBusy(true);
     try {
-      const res = await fetch(`/api/proxy-keys/${key.id}/secret`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setIssued({ secret: data.secret, name: key.name });
-      setRevealed(current => ({ ...current, [key.id]: data.secret }));
-      toast.success("已重新生成密钥");
-      load();
+      await pendingConfirm.run();
+      setPendingConfirm(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "重新生成失败");
+      toast.error(error instanceof Error ? error.message : "操作失败");
+    } finally {
+      setConfirmBusy(false);
     }
   }
 
@@ -297,8 +357,8 @@ export default function KeysPage() {
 
       <div className="grid grid-cols-3 gap-2">
         <StatTile label="全部 Key" value={keys.length} />
-        <StatTile label="可查看 / 复制" value={recoverableCount} tone="emerald" icon={<ShieldCheck className="size-3.5" />} />
-        <StatTile label="需重新生成" value={legacyCount} tone={legacyCount ? "amber" : "slate"} icon={<ShieldAlert className="size-3.5" />} />
+        <StatTile label="可查看复制" value={recoverableCount} tone="emerald" icon={<ShieldCheck className="size-3.5" />} />
+        <StatTile label="待重新生成" value={legacyCount} tone={legacyCount ? "amber" : "slate"} icon={<ShieldAlert className="size-3.5" />} />
       </div>
 
       {issued && (
@@ -312,7 +372,7 @@ export default function KeysPage() {
                 <b className="text-sm text-amber-950 dark:text-amber-100">
                   {issued.name ? `「${issued.name}」密钥已生成` : "密钥已生成"}
                 </b>
-                <Badge variant="outline" className="h-4 border-amber-400/50 px-1.5 text-[10px] text-amber-800 dark:text-amber-200">请复制保存</Badge>
+                <Badge variant="outline" className="h-[18px] border-amber-400/50 px-1.5 text-[10px] text-amber-800 dark:text-amber-200">请复制保存</Badge>
               </div>
               <code className="mt-1.5 block truncate rounded-lg border border-amber-200/80 bg-card/90 px-2.5 py-1.5 font-mono text-xs text-foreground dark:border-amber-500/20" title={issued.secret}>
                 {issued.secret}
@@ -347,13 +407,23 @@ export default function KeysPage() {
                     />
                   </div>
                   <div className="flex shrink-0 items-center">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => toggleEnabled(key)}
+                      title={key.enabled ? "点击停用该 Key" : "点击启用该 Key"}
+                      className={key.enabled ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}
+                    >
+                      {key.enabled ? <Power /> : <PowerOff />}
+                    </Button>
                     <Button variant="ghost" size="icon-xs" onClick={() => openEdit(key)} title="编辑"><Pencil /></Button>
-                    <Button variant="ghost" size="icon-xs" className="text-destructive" onClick={() => remove(key.id)} title="删除"><Trash2 /></Button>
+                    <Button variant="ghost" size="icon-xs" className="text-destructive" onClick={() => requestRemove(key)} title="删除"><Trash2 /></Button>
                   </div>
                 </div>
 
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground">
-                  <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">{key.endpoint_group}</Badge>
+                  <Badge variant="secondary" className="h-[18px] px-1.5 text-[10px]">{key.endpoint_group}</Badge>
+                  {!key.enabled && <Badge variant="outline" className="h-[18px] px-1.5 text-[10px] text-muted-foreground">已停用</Badge>}
                   <span className="tabular-nums">{formatCreatedAt(key.created_at)}</span>
                 </div>
 
@@ -388,7 +458,7 @@ export default function KeysPage() {
                   ) : (
                     <span className="flex min-w-0 items-center gap-1">
                       {modelsPreview.map(model => (
-                        <Badge key={model} variant="secondary" className="h-4 max-w-32 truncate px-1.5 text-[10px] font-normal" title={model}>{model}</Badge>
+                        <Badge key={model} variant="secondary" className="h-[18px] max-w-32 truncate px-1.5 text-[10px] font-normal" title={model}>{model}</Badge>
                       ))}
                       {modelsRest > 0 && (
                         <span className="text-muted-foreground" title={key.allowed_models.join("、")}>+{modelsRest}</span>
@@ -402,7 +472,13 @@ export default function KeysPage() {
           );
         })}
 
-        {keys.length === 0 && (
+        {loading && keys.length === 0 && (
+          <div className="rounded-2xl border border-dashed py-16 text-center text-sm text-muted-foreground sm:col-span-2 xl:col-span-3 2xl:col-span-4">
+            <Loader2 className="mx-auto size-5 animate-spin" />
+            <p className="mt-3">正在加载代理 Key…</p>
+          </div>
+        )}
+        {!loading && keys.length === 0 && (
           <div className="rounded-2xl border border-dashed py-16 text-center sm:col-span-2 xl:col-span-3 2xl:col-span-4">
             <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
               <KeyRound className="size-5" />
@@ -420,6 +496,26 @@ export default function KeysPage() {
           </div>
         )}
       </div>
+
+      <Dialog open={Boolean(pendingConfirm)} onOpenChange={(next) => { if (!next && !confirmBusy) setPendingConfirm(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{pendingConfirm?.title}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">{pendingConfirm?.description}</p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" disabled={confirmBusy} onClick={() => setPendingConfirm(null)}>取消</Button>
+            <Button
+              variant={pendingConfirm?.destructive ? "destructive" : "default"}
+              disabled={confirmBusy}
+              onClick={runPendingConfirm}
+            >
+              {confirmBusy ? <Loader2 className="animate-spin" /> : null}
+              {pendingConfirm?.confirmText ?? "确定"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -441,8 +537,8 @@ function StatTile({
     amber: "text-amber-600 dark:text-amber-400",
   } as const;
   return (
-    <div className="flex items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
-      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+    <div className="flex flex-col gap-0.5 rounded-xl border bg-card px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+      <div className="flex items-center gap-1.5 whitespace-nowrap text-[11px] text-muted-foreground">
         {icon}
         {label}
       </div>

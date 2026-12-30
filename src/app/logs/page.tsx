@@ -243,17 +243,17 @@ function LogsView() {
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_0_var(--border)]">
                   <TableRow>
-                    <TableHead>状态</TableHead>
-                    <TableHead>模型</TableHead>
-                    <TableHead>入站</TableHead>
-                    <TableHead>端点</TableHead>
-                    <TableHead>调用者</TableHead>
-                    <TableHead>类型</TableHead>
-                    <TableHead>正文</TableHead>
-                    <TableHead>Token</TableHead>
-                    <TableHead>积分</TableHead>
-                    <TableHead>延迟</TableHead>
-                    <TableHead className="text-right">时间</TableHead>
+                    <TableHead className="px-2">状态</TableHead>
+                    <TableHead className="px-2">模型</TableHead>
+                    <TableHead className="hidden px-2 2xl:table-cell">入站</TableHead>
+                    <TableHead className="px-2">端点</TableHead>
+                    <TableHead className="px-2">调用者</TableHead>
+                    <TableHead className="px-2">类型</TableHead>
+                    <TableHead className="px-2">正文</TableHead>
+                    <TableHead className="px-2">Token</TableHead>
+                    <TableHead className="px-2">积分</TableHead>
+                    <TableHead className="px-2">延迟</TableHead>
+                    <TableHead className="px-2 text-right">时间</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -460,18 +460,18 @@ function LogRow({ log }: { log: LogEntry }) {
   return (
     <>
       <TableRow>
-        <TableCell>
+        <TableCell className="px-2">
           <StatusPill status={log.status} success={log.success} />
         </TableCell>
-        <TableCell className="font-mono font-medium">{log.model || "未知模型"}</TableCell>
-        <TableCell title={`${log.method} ${log.path}`}>
+        <TableCell className="px-2 font-mono font-medium">{log.model || "未知模型"}</TableCell>
+        <TableCell className="hidden px-2 2xl:table-cell" title={`${log.method} ${log.path}`}>
           <code className="text-xs">{log.method} {shortenPath(log.path)}</code>
         </TableCell>
-        <TableCell>
-          <div className="max-w-[200px] truncate" title={log.endpoint_name}>{log.endpoint_name}</div>
+        <TableCell className="px-2">
+          <div className="max-w-[130px] truncate" title={log.endpoint_name}>{log.endpoint_name}</div>
           {(log.proxy_key_name || log.endpoint_group) && (
             <div
-              className="max-w-[200px] truncate text-xs text-muted-foreground"
+              className="max-w-[130px] truncate text-xs text-muted-foreground"
               title={[log.proxy_key_name && `Key: ${log.proxy_key_name}`, log.endpoint_group && `组: ${log.endpoint_group}`].filter(Boolean).join(" · ")}
             >
               {log.proxy_key_name && <span>Key: {log.proxy_key_name}</span>}
@@ -480,21 +480,21 @@ function LogRow({ log }: { log: LogEntry }) {
             </div>
           )}
           {log.switched && log.switch_chain && (
-            <div className="max-w-[200px] truncate text-xs text-muted-foreground" title={log.switch_chain}>链路: {log.switch_chain}</div>
+            <div className="max-w-[130px] truncate text-xs text-muted-foreground" title={log.switch_chain}>链路: {log.switch_chain}</div>
           )}
         </TableCell>
-        <TableCell className="text-muted-foreground" title={callerTitle(log)}>
+        <TableCell className="px-2 text-muted-foreground" title={callerTitle(log)}>
           <div>{shortenIp(log.client_ip)}</div>
-          {log.user_agent && <div className="text-[11px] text-muted-foreground/80">{shortenUa(log.user_agent)}</div>}
+          {log.user_agent && <div className="max-w-[110px] truncate text-[11px] text-muted-foreground/80">{shortenUa(log.user_agent)}</div>}
         </TableCell>
-        <TableCell>
+        <TableCell className="px-2">
           <div className="flex items-center gap-1">
             <Badge variant="outline">{log.stream ? "流式" : "非流式"}</Badge>
             {log.switched && <Badge variant="outline" className="text-orange-500">已切换</Badge>}
             {log.is_test && <Badge variant="outline" className="border-sky-200 dark:border-sky-500/30 text-sky-600 dark:text-sky-400">测试</Badge>}
           </div>
         </TableCell>
-        <TableCell>
+        <TableCell className="px-2">
           {log.has_request_body ? (
             <button
               type="button"
@@ -507,7 +507,7 @@ function LogRow({ log }: { log: LogEntry }) {
             <span className="text-xs text-muted-foreground">-</span>
           )}
         </TableCell>
-        <TableCell className="text-muted-foreground" title={formatTokens(log)}>
+        <TableCell className="px-2 text-muted-foreground" title={formatTokens(log)}>
           <div>{formatTokensShort(log)}</div>
           {hitRate != null && (
             <div className="text-[11px] text-sky-600 dark:text-sky-400" title="cached_tokens / prompt_tokens">
@@ -515,9 +515,9 @@ function LogRow({ log }: { log: LogEntry }) {
             </div>
           )}
         </TableCell>
-        <TableCell className="tabular-nums text-muted-foreground" title={log.credits != null ? `${log.credits} 积分` : undefined}>{formatCredits(log)}</TableCell>
-        <TableCell className="text-muted-foreground" title={formatLatency(log)}>{formatLatencyShort(log)}</TableCell>
-        <TableCell className="text-right text-muted-foreground" title={formatTime(log.created_at)}>{formatTimeShort(log.created_at)}</TableCell>
+        <TableCell className="px-2 tabular-nums text-muted-foreground" title={log.credits != null ? `${log.credits} 积分` : undefined}>{formatCredits(log)}</TableCell>
+        <TableCell className="px-2 text-muted-foreground" title={formatLatency(log)}>{formatLatencyShort(log)}</TableCell>
+        <TableCell className="px-2 text-right text-muted-foreground" title={formatTime(log.created_at)}>{formatTimeShort(log.created_at)}</TableCell>
       </TableRow>
       {hasDetail && (
         <TableRow className="hover:bg-transparent">
