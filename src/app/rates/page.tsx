@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Coins } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
 import type { CreditRates } from "@/lib/credits";
 
 interface UsageResponse {
@@ -131,13 +133,11 @@ export default function RatesPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <div className="text-xs uppercase tracking-[0.18em] text-sky-600 dark:text-sky-400">Analytics / Credit Rates</div>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">模型积分比</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          各模型积分费率（积分/token）与换算对比；积分比以 {BASE_MODEL} 的未缓存输入费率为 1.00×，越小越省积分。
-        </p>
-      </div>
+      <PageHeader
+        icon={<Coins className="size-[18px]" />}
+        title="模型积分比"
+        description={<>各模型积分费率（积分/token）与换算对比；积分比以 {BASE_MODEL} 的未缓存输入费率为 1.00×，越小越省积分。</>}
+      />
 
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">

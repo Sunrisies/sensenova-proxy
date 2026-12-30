@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ChartColumnBig } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getKnownCreditRates, type CreditRates } from "@/lib/credits";
 
@@ -144,11 +146,11 @@ export default function StatsPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <div className="text-xs uppercase tracking-[0.18em] text-sky-600 dark:text-sky-400">Analytics / Usage</div>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">用量统计</h1>
-        <p className="mt-2 text-sm text-muted-foreground">按时间、端点 Key 和模型查看调用次数、成功率、Token 与积分消耗</p>
-      </div>
+      <PageHeader
+        icon={<ChartColumnBig className="size-[18px]" />}
+        title="用量统计"
+        description="按时间、端点 Key 和模型查看调用次数、成功率、Token 与积分消耗"
+      />
 
       <Card>
         <CardContent className="flex flex-col gap-3 p-4 sm:flex-row">

@@ -68,7 +68,7 @@ export function AdminNav({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen">
       {/* 桌面端侧栏：md 及以上保持原有布局 */}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-border bg-card md:block">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-border bg-card md:flex">
         <NavPanel status={status} onNavigate={() => {}} />
       </aside>
 

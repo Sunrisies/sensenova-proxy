@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Check, Copy, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
 import {
   Dialog,
   DialogContent,
@@ -195,31 +196,35 @@ function LogsView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">实时日志</h1>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-4">
-          <label
-            className="flex items-center gap-2 text-xs text-muted-foreground"
-            title={
-              captureSource === "env"
-                ? "由环境变量 LOG_CAPTURE_BODY 控制"
-                : "开启后会保存请求正文，可能包含用户数据；默认关闭"
-            }
-          >
-            <Switch
-              checked={captureEnabled ?? false}
-              disabled={captureEnabled === null || captureSaving || captureSource === "env"}
-              onCheckedChange={toggleCapture}
-              aria-label="采集请求正文"
-            />
-            采集请求正文
-          </label>
-          <Badge variant="outline" className={connected ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300"}>
-            {connected ? "已连接" : "未连接"}
-          </Badge>
-          <span className="text-sm text-muted-foreground">共 {total} 条，最新在前</span>
-        </div>
-      </div>
+      <PageHeader
+        icon={<ScrollText className="size-[18px]" />}
+        title="实时日志"
+        description="实时查看代理请求、故障切换链路与错误详情"
+        actions={
+          <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+            <label
+              className="flex items-center gap-2 text-xs text-muted-foreground"
+              title={
+                captureSource === "env"
+                  ? "由环境变量 LOG_CAPTURE_BODY 控制"
+                  : "开启后会保存请求正文，可能包含用户数据；默认关闭"
+              }
+            >
+              <Switch
+                checked={captureEnabled ?? false}
+                disabled={captureEnabled === null || captureSaving || captureSource === "env"}
+                onCheckedChange={toggleCapture}
+                aria-label="采集请求正文"
+              />
+              采集请求正文
+            </label>
+            <Badge variant="outline" className={connected ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300"}>
+              {connected ? "已连接" : "未连接"}
+            </Badge>
+            <span className="text-sm text-muted-foreground">共 {total} 条，最新在前</span>
+          </div>
+        }
+      />
 
       <Card className="shadow-sm">
         <CardHeader className="pb-2">

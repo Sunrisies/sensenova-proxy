@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   Copy,
   FileText,
+  FlaskConical,
   Loader2,
   Play,
   Radio,
@@ -24,6 +25,7 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
+import { PageHeader } from "@/components/ui/page-header";
 import {
   Table,
   TableBody,
@@ -424,23 +426,20 @@ export default function TestPage() {
   const endpoint = endpoints.find((item) => item.id === selectedEndpoint);
   return (
     <div className="min-h-[calc(100vh-7rem)] space-y-4 rounded-2xl bg-muted/50 p-4 text-foreground">
-      <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border pb-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            模型连通性测试
-          </h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            验证指定 Key、模型和流式响应，记录保留在当前会话
-          </p>
-        </div>
-        <Badge
-          variant="outline"
-          className="gap-1 border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300"
-        >
-          <Radio className="h-3 w-3" />
-          实时输出
-        </Badge>
-      </div>
+      <PageHeader
+        icon={<FlaskConical className="size-[18px]" />}
+        title="模型连通性测试"
+        description="验证指定 Key、模型和流式响应，记录保留在当前会话"
+        actions={
+          <Badge
+            variant="outline"
+            className="gap-1 border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300"
+          >
+            <Radio className="h-3 w-3" />
+            实时输出
+          </Badge>
+        }
+      />
       <Card className="border-border bg-card py-0 shadow-sm">
         <CardContent className="p-3">
           <div className="grid gap-3 lg:grid-cols-[1.2fr_1.4fr_auto_auto_auto] lg:items-end">

@@ -21,7 +21,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Loader2, CheckCircle, XCircle, ChevronDown, ChevronUp } from "lucide-react";
+import { Loader2, CheckCircle, XCircle, ChevronDown, ChevronUp, Network } from "lucide-react";
+import { PageHeader } from "@/components/ui/page-header";
 
 interface Endpoint {
   id: string;
@@ -367,12 +368,15 @@ export default function EndpointsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">端点管理</h1>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger render={<Button onClick={openCreate} />}>
-            添加端点
-          </DialogTrigger>
+      <PageHeader
+        icon={<Network className="size-[18px]" />}
+        title="端点管理"
+        description="管理上游 SenseNova 端点、优先级、权重与配额授权"
+        actions={
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger render={<Button onClick={openCreate} />}>
+              添加端点
+            </DialogTrigger>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>{editingId ? "编辑端点" : "添加端点"}</DialogTitle>
@@ -431,8 +435,10 @@ export default function EndpointsPage() {
               </Button>
             </div>
           </DialogContent>
-        </Dialog>
-        <Dialog open={Boolean(authorizationEndpoint)} onOpenChange={(open) => !open && setAuthorizationEndpoint(null)}>
+          </Dialog>
+        }
+      />
+      <Dialog open={Boolean(authorizationEndpoint)} onOpenChange={(open) => !open && setAuthorizationEndpoint(null)}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>{authorizationEndpoint?.name} · 配额授权</DialogTitle>
@@ -458,7 +464,6 @@ export default function EndpointsPage() {
             </div>
           </DialogContent>
         </Dialog>
-      </div>
 
       {endpoints.length === 0 ? (
         <Card>
