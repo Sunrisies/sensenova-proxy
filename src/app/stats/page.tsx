@@ -146,6 +146,7 @@ export default function StatsPage() {
 
   return (
     <div className="flex h-[calc(100vh-5.5rem)] min-h-0 flex-col gap-3 overflow-hidden">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-col gap-3">
       <div className="shrink-0">
         <PageHeader
           icon={<ChartColumnBig className="size-[18px]" />}
@@ -193,7 +194,7 @@ export default function StatsPage() {
       {loading && <div className="py-10 text-center text-sm text-muted-foreground">加载统计数据...</div>}
       {!loading && data && (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <div className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-10">
+          <div className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {(
               [
                 { label: "总调用", value: data.stats.total_requests, tone: "slate", isToken: false },
@@ -228,12 +229,12 @@ export default function StatsPage() {
               const toneClass = TONE_CLASSES[effectiveTone];
               return (
                 <Card key={m.label} title={m.isRatio ? "所有模型合计：总 Token ÷ 总积分（混合加权平均）；各模型单独的换算见下方模型明细与积分费率说明" : undefined} className="overflow-hidden">
-                  <CardContent className="flex items-center justify-between gap-2 p-2">
-                    <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                  <CardContent className="flex flex-col gap-0.5 p-2.5">
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${toneClass.dot}`} />
-                      <span className="truncate">{m.label}</span>
+                      <span className="whitespace-nowrap">{m.label}</span>
                     </div>
-                    <div className={`shrink-0 text-lg font-semibold tracking-tight tabular-nums ${toneClass.text}`}>
+                    <div className={`text-xl font-semibold tracking-tight tabular-nums ${toneClass.text}`}>
                       {text}
                     </div>
                   </CardContent>
@@ -255,10 +256,10 @@ export default function StatsPage() {
             </CardContent>
           </Card>
 
-          <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <Card className="shrink-0 overflow-hidden">
             <CardHeader className="shrink-0 pb-2"><CardTitle>积分费率说明</CardTitle></CardHeader>
-            <CardContent className="flex min-h-0 flex-1 flex-col gap-2">
-              <div className="min-h-0 flex-1 overflow-auto">
+            <CardContent className="space-y-2">
+              <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] text-[13px]">
                   <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="py-1.5 pr-4">模型</th><th className="py-1.5 pr-4">未缓存输入（积分/token）</th><th className="py-1.5 pr-4">缓存命中（积分/token）</th><th className="py-1.5 pr-4">输出（积分/token）</th><th className="py-1.5">1 积分 ≈ Token（未缓存输入 / 缓存命中 / 输出）</th></tr></thead>
                   <tbody>
@@ -279,6 +280,7 @@ export default function StatsPage() {
           </Card>
         </div>
       )}
+      </div>
     </div>
   );
 }
