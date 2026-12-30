@@ -302,120 +302,108 @@ export default function KeysPage() {
       </div>
 
       {issued && (
-        <Card className="overflow-hidden border-amber-300/80 bg-gradient-to-r from-amber-50 via-amber-50/80 to-background dark:border-amber-50/30 dark:from-amber-500/10 dark:via-amber-500/5">
-          <CardContent className="flex flex-col gap-3 p-4 md:flex-row md:items-center">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
-              <KeyRound className="size-5" />
+        <Card className="overflow-hidden border-amber-300/80 bg-gradient-to-r from-amber-50 via-amber-50/80 to-background dark:border-amber-500/30 dark:from-amber-500/10 dark:via-amber-500/5">
+          <CardContent className="flex flex-col gap-2 p-3 md:flex-row md:items-center">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              <KeyRound className="size-4" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <b className="text-sm text-amber-950 dark:text-amber-100">
                   {issued.name ? `「${issued.name}」密钥已生成` : "密钥已生成"}
                 </b>
-                <Badge variant="outline" className="border-amber-400/50 text-amber-800 dark:text-amber-200">请复制保存</Badge>
+                <Badge variant="outline" className="h-4 border-amber-400/50 px-1.5 text-[10px] text-amber-800 dark:text-amber-200">请复制保存</Badge>
               </div>
-              <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-100/70">
-                之后可在列表中随时「查看」或「复制」。若客户端泄露，请点击「重新生成」让旧密钥立即失效。
-              </p>
-              <code className="mt-2 block break-all rounded-lg border border-amber-200/80 bg-card/90 px-3 py-2 font-mono text-xs text-foreground dark:border-amber-500/20">
+              <code className="mt-1.5 block truncate rounded-lg border border-amber-200/80 bg-card/90 px-2.5 py-1.5 font-mono text-xs text-foreground dark:border-amber-500/20" title={issued.secret}>
                 {issued.secret}
               </code>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <Button onClick={() => copyText("issued", issued.secret)}>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button size="sm" onClick={() => copyText("issued", issued.secret)}>
                 {copiedId === "issued" ? <Check /> : <Copy />}
                 {copiedId === "issued" ? "已复制" : "复制密钥"}
               </Button>
-              <Button variant="ghost" onClick={() => setIssued(null)}>关闭</Button>
+              <Button size="sm" variant="ghost" onClick={() => setIssued(null)}>关闭</Button>
             </div>
           </CardContent>
         </Card>
       )}
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {filteredKeys.map(key => {
           const shown = revealed[key.id];
           const canRecover = Boolean(key.secret_available);
+          const modelsPreview = key.allowed_models.slice(0, 2);
+          const modelsRest = key.allowed_models.length - modelsPreview.length;
           return (
             <Card key={key.id} className="py-0 transition-shadow hover:shadow-md">
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <b className="truncate text-[15px] font-semibold tracking-tight">{key.name}</b>
-                      <Badge variant="secondary">{key.endpoint_group}</Badge>
-                      {key.enabled ? (
-                        <Badge variant="outline" className="border-emerald-500/40 text-emerald-700 dark:text-emerald-400">启用</Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-muted-foreground">停用</Badge>
-                      )}
-                    </div>
-                    <p className="mt-1 text-[11px] text-muted-foreground">创建于 {formatCreatedAt(key.created_at)}</p>
+              <CardContent className="p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <b className="truncate text-sm font-semibold tracking-tight" title={key.name}>{key.name}</b>
+                    <span
+                      className={`size-1.5 shrink-0 rounded-full ${key.enabled ? "bg-emerald-500" : "bg-muted-foreground/40"}`}
+                      title={key.enabled ? "启用" : "停用"}
+                    />
                   </div>
-                  <div className="flex items-center gap-0.5">
-                    <Button variant="ghost" size="icon-sm" onClick={() => openEdit(key)} title="编辑"><Pencil /></Button>
-                    <Button variant="ghost" size="icon-sm" className="text-destructive" onClick={() => remove(key.id)} title="删除"><Trash2 /></Button>
+                  <div className="flex shrink-0 items-center">
+                    <Button variant="ghost" size="icon-xs" onClick={() => openEdit(key)} title="编辑"><Pencil /></Button>
+                    <Button variant="ghost" size="icon-xs" className="text-destructive" onClick={() => remove(key.id)} title="删除"><Trash2 /></Button>
                   </div>
                 </div>
 
-                <div className={`mt-3 rounded-xl border px-3 py-2.5 ${canRecover ? "border-border bg-muted/40" : "border-dashed border-amber-300/70 bg-amber-50/50 dark:border-amber-500/20 dark:bg-amber-500/5"}`}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <code className="min-w-0 flex-1 break-all font-mono text-xs text-foreground/90">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground">
+                  <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">{key.endpoint_group}</Badge>
+                  <span className="tabular-nums">{formatCreatedAt(key.created_at)}</span>
+                </div>
+
+                <div className={`mt-2 rounded-lg border px-2.5 py-1.5 ${canRecover ? "border-border bg-muted/40" : "border-dashed border-amber-300/70 bg-amber-50/50 dark:border-amber-500/20 dark:bg-amber-500/5"}`}>
+                  <div className="flex items-center gap-1.5">
+                    <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground/90" title={shown || key.masked_key_display || key.key_hash}>
                       {shown || key.masked_key_display || key.key_hash}
                     </code>
                     {canRecover ? (
-                      <div className="flex items-center gap-1.5">
-                        <Button size="sm" variant="outline" onClick={() => toggleReveal(key)}>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button size="xs" variant="outline" onClick={() => toggleReveal(key)} title={shown ? "隐藏明文" : "查看明文"}>
                           {shown ? <EyeOff /> : <Eye />}
-                          {shown ? "隐藏" : "查看"}
                         </Button>
-                        <Button size="sm" onClick={() => copySecret(key)}>
+                        <Button size="xs" onClick={() => copySecret(key)} title="复制密钥">
                           {copiedId === key.id ? <Check /> : <Copy />}
                           {copiedId === key.id ? "已复制" : "复制"}
                         </Button>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-amber-800 dark:text-amber-200/90">旧 Key 无法找回明文</span>
-                        <Button size="sm" variant="outline" onClick={() => rotateSecret(key)}>
-                          <RefreshCw />重新生成
-                        </Button>
-                      </div>
+                      <Button size="xs" variant="outline" onClick={() => rotateSecret(key)} title="旧 Key 无法找回明文，重新生成后旧密钥立即失效" className="shrink-0 border-amber-400/60 text-amber-800 dark:text-amber-200">
+                        <RefreshCw />重新生成
+                      </Button>
                     )}
                   </div>
-                  {canRecover && (
-                    <p className="mt-1.5 text-[11px] text-muted-foreground">
-                      {shown ? "明文已展开，复制后建议点击「隐藏」。" : "点击「查看」显示完整密钥，或直接「复制」。"}
-                    </p>
-                  )}
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-                  <span>每模型最大并发 <b className="font-medium text-foreground">{key.max_concurrent}</b></span>
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+                  <span>并发 <b className="font-medium text-foreground">{key.max_concurrent}</b></span>
                   <span className="text-muted-foreground/40">·</span>
-                  <span className="inline-flex items-center gap-1">
-                    允许模型
-                    {key.allowed_models.length ? (
-                      <span className="font-medium text-foreground">{key.allowed_models.length} 个</span>
-                    ) : (
-                      <span className="font-medium text-foreground">全部</span>
-                    )}
-                  </span>
+                  {key.allowed_models.length === 0 ? (
+                    <span>允许全部模型</span>
+                  ) : (
+                    <span className="flex min-w-0 items-center gap-1">
+                      {modelsPreview.map(model => (
+                        <Badge key={model} variant="secondary" className="h-4 max-w-32 truncate px-1.5 text-[10px] font-normal" title={model}>{model}</Badge>
+                      ))}
+                      {modelsRest > 0 && (
+                        <span className="text-muted-foreground" title={key.allowed_models.join("、")}>+{modelsRest}</span>
+                      )}
+                    </span>
+                  )}
+                  {!canRecover && <span className="text-amber-700 dark:text-amber-300">旧 Key</span>}
                 </div>
-                {key.allowed_models.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {key.allowed_models.map(model => (
-                      <Badge key={model} variant="secondary" className="text-[11px] font-normal">{model}</Badge>
-                    ))}
-                  </div>
-                )}
               </CardContent>
             </Card>
           );
         })}
 
         {keys.length === 0 && (
-          <div className="rounded-2xl border border-dashed py-16 text-center lg:col-span-2">
+          <div className="rounded-2xl border border-dashed py-16 text-center sm:col-span-2 xl:col-span-3 2xl:col-span-4">
             <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
               <KeyRound className="size-5" />
             </div>
@@ -427,7 +415,7 @@ export default function KeysPage() {
           </div>
         )}
         {keys.length > 0 && filteredKeys.length === 0 && (
-          <div className="rounded-2xl border border-dashed py-12 text-center text-sm text-muted-foreground lg:col-span-2">
+          <div className="rounded-2xl border border-dashed py-12 text-center text-sm text-muted-foreground sm:col-span-2 xl:col-span-3 2xl:col-span-4">
             没有匹配「{query}」的 Key
           </div>
         )}
@@ -453,12 +441,12 @@ function StatTile({
     amber: "text-amber-600 dark:text-amber-400",
   } as const;
   return (
-    <div className="rounded-xl border bg-card px-3 py-2.5">
+    <div className="flex items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
       <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         {icon}
         {label}
       </div>
-      <div className={`mt-0.5 text-xl font-semibold tabular-nums leading-tight ${toneMap[tone]}`}>{value}</div>
+      <div className={`text-lg font-semibold tabular-nums leading-tight ${toneMap[tone]}`}>{value}</div>
     </div>
   );
 }
