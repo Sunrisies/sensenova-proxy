@@ -239,7 +239,7 @@ function LogsView() {
               暂无日志，等待请求...
             </div>
           ) : (
-            <div className="max-h-[600px] overflow-y-auto">
+            <div className="max-h-[calc(100vh-19rem)] min-h-40 overflow-y-auto">
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_0_var(--border)]">
                   <TableRow>

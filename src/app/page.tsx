@@ -82,7 +82,7 @@ function QuotaWindow({ label, window }: { label: string; window: PoolWindow }) {
   const percent = window.limit > 0 ? Math.max(0, Math.min(100, (window.remaining / window.limit) * 100)) : 0;
   return (
     <div className="min-w-0">
-      <div className="mb-1 flex items-baseline justify-between gap-1 text-[11px]">
+      <div className="mb-0.5 flex items-baseline justify-between gap-1 text-[11px]">
         <span className="shrink-0 font-medium text-muted-foreground">{label}</span>
         <span className="min-w-0 shrink truncate tabular-nums">
           <span className="text-xs font-semibold text-foreground">{formatTokens(window.remaining)}</span>
@@ -95,7 +95,7 @@ function QuotaWindow({ label, window }: { label: string; window: PoolWindow }) {
       <div className="h-1.5 overflow-hidden rounded-full bg-muted">
         <div className={`h-full rounded-full transition-all ${getBarColor(percent)}`} style={{ width: `${percent}%` }} />
       </div>
-      <div className="mt-1 text-[11px] leading-tight text-muted-foreground">{formatReset(window.reset_at)}</div>
+      <div className="mt-0.5 text-[11px] leading-tight text-muted-foreground">{formatReset(window.reset_at)}</div>
     </div>
   );
 }
@@ -150,7 +150,7 @@ export default function Dashboard() {
   const usageById = new Map(usage.map((item) => [item.id, item]));
 
   return (
-    <div className="flex min-h-[calc(100vh-6.5rem)] flex-col gap-3 pb-4">
+    <div className="flex h-[calc(100vh-5.5rem)] min-h-0 flex-col gap-2 overflow-hidden">
       <PageHeader
         icon={<Activity className="size-[18px]" />}
         title="端点配额总览"
@@ -167,7 +167,7 @@ export default function Dashboard() {
       {status.endpoints.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border py-16 text-center text-muted-foreground">暂无端点，请先添加端点</div>
       ) : (
-        <div className="grid gap-2.5 md:grid-cols-2">
+        <div className="grid min-h-0 flex-1 gap-2 overflow-y-auto md:grid-cols-2 content-start">
           {status.endpoints.map((endpoint) => {
             const endpointUsage = usageById.get(endpoint.id);
             const pools = endpointUsage?.pools ?? [];
@@ -175,9 +175,9 @@ export default function Dashboard() {
             return (
               <Card key={endpoint.id} className="group overflow-hidden border-border bg-card py-0 text-foreground shadow-sm transition-shadow hover:shadow-md">
                 <div className={endpoint.healthy ? "h-1 w-full bg-gradient-to-r from-emerald-400 via-emerald-500 to-teal-400" : "h-1 w-full bg-gradient-to-r from-rose-400 via-rose-500 to-pink-400"} />
-                <CardContent className="flex flex-col p-2.5">
+                <CardContent className="flex flex-col p-2">
                   {/* 端点头部 */}
-                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-2">
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border pb-1.5">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${endpoint.healthy ? "bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.15)]" : "bg-rose-400 shadow-[0_0_0_3px_rgba(251,113,133,0.15)]"}`} />
                       <div className="min-w-0">
@@ -196,7 +196,7 @@ export default function Dashboard() {
                   </div>
 
                   {/* 积分池标题行 - 精简 */}
-                  <div className="mb-1.5 flex shrink-0 items-center justify-between text-[11px]">
+                  <div className="mb-1 flex shrink-0 items-center justify-between text-[11px]">
                     <span className="font-medium text-muted-foreground">
                       积分池{endpointUsage?.plan && <span className="ml-1 font-normal text-muted-foreground">{endpointUsage.plan}</span>}
                     </span>
@@ -210,8 +210,8 @@ export default function Dashboard() {
                     {endpointUsage?.authorization === "valid" && (
                       <div className="space-y-1">
                         {pools.map((pool) => (
-                          <div key={pool.id} className="rounded-md bg-muted/50 px-2.5 py-1 ring-1 ring-border">
-                            <div className="mb-1 flex items-center justify-between text-[11px]">
+                          <div key={pool.id} className="rounded-md bg-muted/50 px-2 py-1 ring-1 ring-border">
+                            <div className="mb-0.5 flex items-center justify-between text-[11px]">
                               <span className="font-medium text-foreground">{pool.name}</span>
                               <span className="text-muted-foreground">{pool.pool_type === "dedicated" ? "专属" : "通用"}</span>
                             </div>
@@ -219,7 +219,7 @@ export default function Dashboard() {
                               <QuotaWindow label="5小时" window={pool.window_5h} />
                               <QuotaWindow label="7天" window={pool.window_7d} />
                             </div>
-                            <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground" title={pool.model_ids.join("、")}>
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground" title={pool.model_ids.join("、")}>
                               {pool.model_ids.join(" · ")}
                             </div>
                           </div>
@@ -230,7 +230,7 @@ export default function Dashboard() {
                   </div>
 
                   {/* 底部信息 */}
-                  <div className="mt-1.5 flex shrink-0 items-center justify-between border-t border-border pt-1.5 text-[11px] text-muted-foreground">
+                  <div className="mt-1 flex shrink-0 items-center justify-between border-t border-border pt-1 text-[11px] text-muted-foreground">
                     <span>错误 {endpoint.error_count}</span>
                     <span>{modelCount} 个模型</span>
                     <span>{endpoint.enabled ? "已启用" : "已禁用"}</span>

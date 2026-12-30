@@ -145,15 +145,17 @@ export default function StatsPage() {
   }, [range, endpointId, model]);
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        icon={<ChartColumnBig className="size-[18px]" />}
-        title="用量统计"
-        description="按时间、端点 Key 和模型查看调用次数、成功率、Token 与积分消耗"
-      />
+    <div className="flex h-[calc(100vh-5.5rem)] min-h-0 flex-col gap-3 overflow-hidden">
+      <div className="shrink-0">
+        <PageHeader
+          icon={<ChartColumnBig className="size-[18px]" />}
+          title="用量统计"
+          description="按时间、Key、模型查看调用、成功率、Token 与积分"
+        />
+      </div>
 
-      <Card>
-        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row">
+      <Card className="shrink-0">
+        <CardContent className="flex flex-col gap-2 p-3 sm:flex-row">
           <Select items={rangeItems} value={range} onValueChange={(value) => setRange(value ?? "24h")}>
             <SelectTrigger className="w-full sm:w-[180px]">
               <SelectValue placeholder="时间范围">{(value: string) => rangeItems[value] ?? "时间范围"}</SelectValue>
@@ -190,8 +192,8 @@ export default function StatsPage() {
 
       {loading && <div className="py-10 text-center text-sm text-muted-foreground">加载统计数据...</div>}
       {!loading && data && (
-        <>
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5 2xl:grid-cols-10">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <div className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-10">
             {(
               [
                 { label: "总调用", value: data.stats.total_requests, tone: "slate", isToken: false },
@@ -226,12 +228,12 @@ export default function StatsPage() {
               const toneClass = TONE_CLASSES[effectiveTone];
               return (
                 <Card key={m.label} title={m.isRatio ? "所有模型合计：总 Token ÷ 总积分（混合加权平均）；各模型单独的换算见下方模型明细与积分费率说明" : undefined} className="overflow-hidden">
-                  <CardContent className="flex flex-col gap-1 p-3">
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>{m.label}</span>
-                      <span className={`h-1.5 w-1.5 rounded-full ${toneClass.dot}`} />
+                  <CardContent className="flex items-center justify-between gap-2 p-2">
+                    <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${toneClass.dot}`} />
+                      <span className="truncate">{m.label}</span>
                     </div>
-                    <div className={`text-2xl font-semibold tracking-tight tabular-nums ${toneClass.text}`}>
+                    <div className={`shrink-0 text-lg font-semibold tracking-tight tabular-nums ${toneClass.text}`}>
                       {text}
                     </div>
                   </CardContent>
@@ -240,42 +242,42 @@ export default function StatsPage() {
             })}
           </div>
 
-          <Card>
-            <CardHeader><CardTitle>模型调用明细</CardTitle></CardHeader>
+          <Card className="flex min-h-0 shrink-0 flex-col overflow-hidden">
+            <CardHeader className="shrink-0 pb-2"><CardTitle>模型调用明细</CardTitle></CardHeader>
             <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[1080px] text-sm">
-                  <thead><tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><th className="px-5 py-3">模型</th><th className="px-3 py-3">调用次数</th><th className="px-3 py-3">成功</th><th className="px-3 py-3">失败</th><th className="px-3 py-3">成功率</th><th className="px-3 py-3">输入 Token</th><th className="px-3 py-3">缓存 Token</th><th className="px-3 py-3">缓存命中率</th><th className="px-3 py-3">输出 Token</th><th className="px-3 py-3">总 Token</th><th className="px-3 py-3">积分</th><th className="px-5 py-3">每积分 Token</th></tr></thead>
-                  <tbody>{data.stats.by_model.map((item) => <tr key={item.model} className="border-b last:border-0"><td className="px-5 py-4 font-medium">{item.model}</td><td className="px-3 py-4">{formatNumber(item.requests)}</td><td className="px-3 py-4 text-emerald-600 dark:text-emerald-400">{formatNumber(item.successful_requests)}</td><td className="px-3 py-4 text-rose-600 dark:text-rose-400">{formatNumber(item.failed_requests)}</td><td className="px-3 py-4">{item.requests ? `${Math.round(item.successful_requests / item.requests * 1000) / 10}%` : "-"}</td><td className="px-3 py-4">{displayToken(item.prompt_tokens, compact)}</td><td className="px-3 py-4 text-sky-600 dark:text-sky-400">{displayToken(item.cached_tokens, compact)}</td><td className="px-3 py-4 text-sky-600 dark:text-sky-400">{formatRate(item.cache_hit_rate)}</td><td className="px-3 py-4">{displayToken(item.completion_tokens, compact)}</td><td className="px-3 py-4 font-medium">{displayToken(item.total_tokens, compact)}</td><td className="px-3 py-4 font-medium text-amber-600 dark:text-amber-400">{formatCredits(item.credits, compact)}</td><td className="px-5 py-4">{formatTokensPerCredit(item.total_tokens, item.credits)}</td></tr>)}</tbody>
+              <div className="max-h-[38vh] min-h-16 overflow-auto">
+                <table className="w-full min-w-[1080px] text-[13px]">
+                  <thead><tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><th className="px-4 py-2">模型</th><th className="px-3 py-2">调用次数</th><th className="px-3 py-2">成功</th><th className="px-3 py-2">失败</th><th className="px-3 py-2">成功率</th><th className="px-3 py-2">输入 Token</th><th className="px-3 py-2">缓存 Token</th><th className="px-3 py-2">缓存命中率</th><th className="px-3 py-2">输出 Token</th><th className="px-3 py-2">总 Token</th><th className="px-3 py-2">积分</th><th className="px-4 py-2">每积分 Token</th></tr></thead>
+                  <tbody>{data.stats.by_model.map((item) => <tr key={item.model} className="border-b last:border-0"><td className="px-4 py-1.5 font-medium">{item.model}</td><td className="px-3 py-1.5">{formatNumber(item.requests)}</td><td className="px-3 py-1.5 text-emerald-600 dark:text-emerald-400">{formatNumber(item.successful_requests)}</td><td className="px-3 py-1.5 text-rose-600 dark:text-rose-400">{formatNumber(item.failed_requests)}</td><td className="px-3 py-1.5">{item.requests ? `${Math.round(item.successful_requests / item.requests * 1000) / 10}%` : "-"}</td><td className="px-3 py-1.5">{displayToken(item.prompt_tokens, compact)}</td><td className="px-3 py-1.5 text-sky-600 dark:text-sky-400">{displayToken(item.cached_tokens, compact)}</td><td className="px-3 py-1.5 text-sky-600 dark:text-sky-400">{formatRate(item.cache_hit_rate)}</td><td className="px-3 py-1.5">{displayToken(item.completion_tokens, compact)}</td><td className="px-3 py-1.5 font-medium">{displayToken(item.total_tokens, compact)}</td><td className="px-3 py-1.5 font-medium text-amber-600 dark:text-amber-400">{formatCredits(item.credits, compact)}</td><td className="px-4 py-1.5">{formatTokensPerCredit(item.total_tokens, item.credits)}</td></tr>)}</tbody>
                 </table>
                 {data.stats.by_model.length === 0 && <div className="py-12 text-center text-sm text-muted-foreground">当前筛选条件下暂无调用记录</div>}
               </div>
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader><CardTitle>积分费率说明</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-sm">
-                  <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="py-2 pr-4">模型</th><th className="py-2 pr-4">未缓存输入（积分/token）</th><th className="py-2 pr-4">缓存命中（积分/token）</th><th className="py-2 pr-4">输出（积分/token）</th><th className="py-2">1 积分 ≈ Token（未缓存输入 / 缓存命中 / 输出）</th></tr></thead>
+          <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <CardHeader className="shrink-0 pb-2"><CardTitle>积分费率说明</CardTitle></CardHeader>
+            <CardContent className="flex min-h-0 flex-1 flex-col gap-2">
+              <div className="min-h-0 flex-1 overflow-auto">
+                <table className="w-full min-w-[640px] text-[13px]">
+                  <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="py-1.5 pr-4">模型</th><th className="py-1.5 pr-4">未缓存输入（积分/token）</th><th className="py-1.5 pr-4">缓存命中（积分/token）</th><th className="py-1.5 pr-4">输出（积分/token）</th><th className="py-1.5">1 积分 ≈ Token（未缓存输入 / 缓存命中 / 输出）</th></tr></thead>
                   <tbody>
                     {Object.entries(creditRates).map(([model, rate]) => (
                       <tr key={model} className="border-b last:border-0">
-                        <td className="py-2 pr-4 font-medium">{model}</td>
-                        <td className="py-2 pr-4 tabular-nums">{rate.input}</td>
-                        <td className="py-2 pr-4 tabular-nums">{rate.cacheRead}</td>
-                        <td className="py-2 pr-4 tabular-nums">{rate.output}</td>
-                        <td className="py-2 tabular-nums">{compactNumber(Math.round(1 / rate.input))} / {compactNumber(Math.round(1 / rate.cacheRead))} / {compactNumber(Math.round(1 / rate.output))}</td>
+                        <td className="py-1 pr-4 font-medium">{model}</td>
+                        <td className="py-1 pr-4 tabular-nums">{rate.input}</td>
+                        <td className="py-1 pr-4 tabular-nums">{rate.cacheRead}</td>
+                        <td className="py-1 pr-4 tabular-nums">{rate.output}</td>
+                        <td className="py-1 tabular-nums">{compactNumber(Math.round(1 / rate.input))} / {compactNumber(Math.round(1 / rate.cacheRead))} / {compactNumber(Math.round(1 / rate.output))}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-muted-foreground">不同模型的积分费率不同，因此「1 积分对应多少 Token」也不同；模型明细里的「每积分 Token」是该模型实际 Token ÷ 积分（受缓存命中率影响）。其他模型暂按 sensenova-6.9-flash 费率估算，以商汤账单为准。</p>
+              <p className="text-[11px] text-muted-foreground">不同模型的积分费率不同，「1 积分对应多少 Token」也不同；模型明细里的「每积分 Token」为实际 Token ÷ 积分（受缓存命中率影响）。其他模型暂按 sensenova-6.9-flash 费率估算，以商汤账单为准。</p>
             </CardContent>
           </Card>
-        </>
+        </div>
       )}
     </div>
   );

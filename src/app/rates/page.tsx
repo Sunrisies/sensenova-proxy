@@ -132,15 +132,17 @@ export default function RatesPage() {
   const calibratedCount = rows.filter((row) => row.calibrated).length;
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        icon={<Coins className="size-[18px]" />}
-        title="模型积分比"
-        description={<>各模型积分费率（积分/token）与换算对比；积分比以 {BASE_MODEL} 的未缓存输入费率为 1.00×，越小越省积分。</>}
-      />
+    <div className="flex h-[calc(100vh-5.5rem)] min-h-0 flex-col gap-3 overflow-hidden">
+      <div className="shrink-0">
+        <PageHeader
+          icon={<Coins className="size-[18px]" />}
+          title="模型积分比"
+          description={<>各模型积分费率与换算对比，以 {BASE_MODEL} 未缓存输入费率为 1.00×</>}
+        />
+      </div>
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <CardHeader className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-2 pb-2">
           <CardTitle>积分费率与换算</CardTitle>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span>共 {rows.length} 个模型 · 实测 {calibratedCount} 个</span>
@@ -154,36 +156,36 @@ export default function RatesPage() {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1060px] text-sm">
+        <CardContent className="min-h-0 flex-1 p-0">
+          <div className="h-full min-h-16 overflow-auto">
+            <table className="w-full min-w-[980px] text-[13px]">
               <thead>
                 <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                  <th className="px-5 py-3">模型</th>
-                  <th className="px-3 py-3">积分比（相对基准）</th>
-                  <th className="px-3 py-3">未缓存输入（积分/token）</th>
-                  <th className="px-3 py-3">缓存命中（积分/token）</th>
-                  <th className="px-3 py-3">输出（积分/token）</th>
-                  <th className="px-3 py-3">1 积分 ≈ Token（输入 / 缓存 / 输出）</th>
-                  <th className="px-3 py-3">近 30 天实际 Token/积分</th>
-                  <th className="px-5 py-3">来源</th>
+                  <th className="px-4 py-2">模型</th>
+                  <th className="px-3 py-2">积分比（相对基准）</th>
+                  <th className="px-3 py-2">未缓存输入（积分/token）</th>
+                  <th className="px-3 py-2">缓存命中（积分/token）</th>
+                  <th className="px-3 py-2">输出（积分/token）</th>
+                  <th className="px-3 py-2">1 积分 ≈ Token（输入 / 缓存 / 输出）</th>
+                  <th className="px-3 py-2">近 30 天实际 Token/积分</th>
+                  <th className="px-4 py-2">来源</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.model} className="border-b last:border-0">
-                    <td className="px-5 py-4 font-medium">{row.model}</td>
-                    <td className={`px-3 py-4 font-medium tabular-nums ${row.calibrated ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>
+                    <td className="px-4 py-1.5 font-medium">{row.model}</td>
+                    <td className={`px-3 py-1.5 font-medium tabular-nums ${row.calibrated ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>
                       {row.relative.toFixed(2)}×
                     </td>
-                    <td className="px-3 py-4 tabular-nums">{row.rates.input}</td>
-                    <td className="px-3 py-4 tabular-nums">{row.rates.cacheRead}</td>
-                    <td className="px-3 py-4 tabular-nums">{row.rates.output}</td>
-                    <td className="px-3 py-4 tabular-nums">
+                    <td className="px-3 py-1.5 tabular-nums">{row.rates.input}</td>
+                    <td className="px-3 py-1.5 tabular-nums">{row.rates.cacheRead}</td>
+                    <td className="px-3 py-1.5 tabular-nums">{row.rates.output}</td>
+                    <td className="px-3 py-1.5 tabular-nums">
                       {numberFormat.format(Math.round(1 / row.rates.input))} / {numberFormat.format(Math.round(1 / row.rates.cacheRead))} / {numberFormat.format(Math.round(1 / row.rates.output))}
                     </td>
-                    <td className="px-3 py-4 tabular-nums">{row.actualRatio != null ? numberFormat.format(row.actualRatio) : "-"}</td>
-                    <td className="px-5 py-4">
+                    <td className="px-3 py-1.5 tabular-nums">{row.actualRatio != null ? numberFormat.format(row.actualRatio) : "-"}</td>
+                    <td className="px-4 py-1.5">
                       {row.source === "estimated" && (
                         <Badge variant="outline" title={`暂按 ${BASE_MODEL} 费率估算，以商汤账单为准`}>估算</Badge>
                       )}
@@ -208,13 +210,11 @@ export default function RatesPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardContent className="space-y-1.5 p-4 text-xs text-muted-foreground">
+      <Card className="shrink-0">
+        <CardContent className="space-y-1 p-3 text-[11px] leading-relaxed text-muted-foreground">
           <p>积分公式：积分 =（输入 Token − 缓存 Token）× 未缓存输入费率 + 缓存 Token × 缓存命中费率 + 输出 Token × 输出费率。</p>
-          <p>「积分比」= 该模型未缓存输入费率 ÷ {BASE_MODEL} 未缓存输入费率（1.00× 为基准）；「1 积分 ≈ Token」按单一费率换算，不含缓存混合。</p>
-          <p>「近 30 天实际 Token/积分」为该模型实际总 Token ÷ 总积分，受缓存命中与输入/输出比例影响，与理论换算会有差异。</p>
-          <p>费率由后台定时（每 6 小时）从商汤 Token Plan 账单（tokenplan/usage-records）自动反推、校准并入库，页面显示最近校准时间；也可点「立即校准」手动触发。</p>
-          <p>标注「估算」的模型暂无足够账单样本可校准，暂按 {BASE_MODEL} 费率估算，以商汤账单为准。</p>
+          <p>「积分比」= 未缓存输入费率 ÷ {BASE_MODEL} 未缓存输入费率（1.00× 为基准）；「1 积分 ≈ Token」按单一费率换算，不含缓存混合；「近 30 天实际 Token/积分」为实际总 Token ÷ 总积分，受缓存与输入/输出比例影响，与理论换算会有差异。</p>
+          <p>费率由后台每 6 小时从商汤 Token Plan 账单自动反推校准，也可点「立即校准」手动触发；标注「估算」的模型样本不足，暂按 {BASE_MODEL} 费率估算，以商汤账单为准。</p>
         </CardContent>
       </Card>
     </div>

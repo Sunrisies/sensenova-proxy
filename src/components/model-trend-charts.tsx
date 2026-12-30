@@ -25,9 +25,9 @@ function TrendChart({ title, data, models, metric, range, compact }: {
   title: string; data: Record<string, number | string>[]; models: string[]; metric: "requests" | "total_tokens" | "cache_rate"; range: Range; compact?: boolean;
 }) {
   const isRate = metric === "cache_rate";
-  return <Card className="border-slate-200 bg-white py-0 shadow-sm"><CardContent className={compact ? "p-2.5" : "p-4"}>
+  return <Card className="border-slate-200 bg-white py-0 shadow-sm"><CardContent className={compact ? "p-2" : "p-4"}>
     <div className="mb-1.5 flex items-center justify-between"><h2 className="text-sm font-semibold text-slate-800">{title}</h2><span className="text-[11px] text-slate-400">按模型</span></div>
-    <div className={compact ? "h-16" : "h-44"}><ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
+    <div className={compact ? "h-12" : "h-44"}><ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
       <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a3b8" }} tickLine={false} axisLine={false} minTickGap={28} />
       <YAxis domain={isRate ? [0, 100] : undefined} tick={{ fontSize: 10, fill: "#94a3b8" }} tickLine={false} axisLine={false} allowDecimals={isRate} width={48} tickFormatter={(v: number) => isRate ? `${Math.round(v)}%` : formatAxisNumber(v)} />
       <Tooltip formatter={(value, name) => [isRate ? `${Number(value).toFixed(1)}%` : `${Number(value).toLocaleString()}${metric === "requests" ? " 次" : " tokens"}`, String(name)]} labelFormatter={(_, values) => formatBucket(Number(values[0]?.payload?.bucket), range)} />
