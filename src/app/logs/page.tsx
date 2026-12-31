@@ -6,7 +6,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Check, Copy, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
 import {
   Dialog,
   DialogContent,
@@ -196,11 +195,13 @@ function LogsView() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        icon={<ScrollText className="size-[18px]" />}
-        title="实时日志"
-        description="实时查看代理请求、故障切换链路与错误详情"
-        actions={
+      <h1 className="sr-only">实时日志</h1>
+      <Card className="shadow-sm">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <ScrollText className="h-4 w-4 text-muted-foreground" />
+            请求日志
+          </CardTitle>
           <div className="flex flex-wrap items-center gap-2 sm:gap-4">
             <label
               className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -223,15 +224,6 @@ function LogsView() {
             </Badge>
             <span className="text-sm text-muted-foreground">共 {total} 条，最新在前</span>
           </div>
-        }
-      />
-
-      <Card className="shadow-sm">
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-base font-semibold">
-            <ScrollText className="h-4 w-4 text-muted-foreground" />
-            请求日志
-          </CardTitle>
         </CardHeader>
         <CardContent className="px-2">
           {logs.length === 0 ? (

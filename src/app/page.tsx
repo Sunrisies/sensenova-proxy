@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/page-header";
 import { ModelTrendCharts } from "@/components/model-trend-charts";
 
 interface EndpointStatus {
@@ -151,18 +149,15 @@ export default function Dashboard() {
 
   return (
     <div className="flex h-[calc(100vh-5.5rem)] min-h-0 flex-col gap-2 overflow-hidden">
-      <PageHeader
-        icon={<Activity className="size-[18px]" />}
-        title="端点配额总览"
-        description="各端点健康状态、积分池余量与模型趋势"
-        actions={
+      <h1 className="sr-only">端点配额总览</h1>
+      <ModelTrendCharts
+        compact
+        headerExtra={
           <div className="text-[11px] text-muted-foreground">
             每 60 秒刷新{lastUpdated && <span className="ml-1">· {lastUpdated.toLocaleTimeString("zh-CN")}</span>}
           </div>
         }
       />
-
-      <ModelTrendCharts compact />
 
       {status.endpoints.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border py-16 text-center text-muted-foreground">暂无端点，请先添加端点</div>

@@ -243,22 +243,9 @@ export default function KeysPage() {
   const legacyCount = keys.length - recoverableCount;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-4 border-b pb-5 md:flex-row md:items-end md:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <KeyRound className="size-[18px]" />
-            </span>
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight">代理 Key</h1>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                单实例模式：每个 Key × 模型独立并发槽位；满额时立即返回 429。
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-3">
+      <h1 className="sr-only">代理 Key</h1>
+      <div className="flex flex-wrap items-center justify-end gap-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -353,7 +340,6 @@ export default function KeysPage() {
             </DialogContent>
           </Dialog>
         </div>
-      </div>
 
       <div className="grid grid-cols-3 gap-2">
         <StatTile label="全部 Key" value={keys.length} />

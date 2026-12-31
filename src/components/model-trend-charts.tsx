@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -37,7 +37,7 @@ function TrendChart({ title, data, models, metric, range, compact }: {
   </CardContent></Card>;
 }
 
-export function ModelTrendCharts({ compact }: { compact?: boolean }) {
+export function ModelTrendCharts({ compact, headerExtra }: { compact?: boolean; headerExtra?: ReactNode }) {
   const [range, setRange] = useState<Range>("24h");
   const [points, setPoints] = useState<Point[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,7 +69,7 @@ export function ModelTrendCharts({ compact }: { compact?: boolean }) {
     }
     return [...buckets.values()].sort((a, b) => Number(a.bucket) - Number(b.bucket));
   }, [points, models, range]);
-  return <section className="border-t border-slate-200 pt-2"><div className="mb-1.5 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-semibold text-slate-900">模型趋势</h2><p className="text-[11px] text-slate-400">仅统计业务请求，不包含测试请求</p></div><div className="flex rounded-md border border-slate-200 bg-white p-0.5">{(["24h", "7d", "30d"] as Range[]).map(value => <Button key={value} variant={range === value ? "secondary" : "ghost"} size="xs" onClick={() => setRange(value)}>{value === "24h" ? "24 小时" : value === "7d" ? "7 天" : "30 天"}</Button>)}</div></div>
+  return <section className="border-t border-slate-200 pt-2"><div className="mb-1.5 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-semibold text-slate-900">模型趋势</h2><p className="text-[11px] text-slate-400">仅统计业务请求，不包含测试请求</p></div><div className="flex flex-wrap items-center gap-2">{headerExtra}<div className="flex rounded-md border border-slate-200 bg-white p-0.5">{(["24h", "7d", "30d"] as Range[]).map(value => <Button key={value} variant={range === value ? "secondary" : "ghost"} size="xs" onClick={() => setRange(value)}>{value === "24h" ? "24 小时" : value === "7d" ? "7 天" : "30 天"}</Button>)}</div></div></div>
     {loading ? <div className="h-28 text-center text-sm leading-[7rem] text-slate-400">加载趋势数据...</div> : models.length === 0 ? <div className="rounded-md border border-dashed border-slate-200 py-8 text-center text-sm text-slate-400">此时间范围内暂无业务请求</div> : <div className="grid gap-2.5 lg:grid-cols-2 xl:grid-cols-3"><TrendChart title="请求量趋势" data={data} models={models} metric="requests" range={range} compact={compact} /><TrendChart title="Token 消耗趋势" data={tokenData} models={models} metric="total_tokens" range={range} compact={compact} /><TrendChart title="缓存命中率趋势" data={cacheData} models={models} metric="cache_rate" range={range} compact={compact} /></div>}
   </section>;
 }

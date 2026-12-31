@@ -21,8 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Loader2, CheckCircle, XCircle, ChevronDown, ChevronUp, Network } from "lucide-react";
-import { PageHeader } from "@/components/ui/page-header";
+import { Loader2, CheckCircle, XCircle, ChevronDown, ChevronUp } from "lucide-react";
 
 interface Endpoint {
   id: string;
@@ -368,15 +367,12 @@ export default function EndpointsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        icon={<Network className="size-[18px]" />}
-        title="端点管理"
-        description="管理上游 SenseNova 端点、优先级、权重与配额授权"
-        actions={
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-            <DialogTrigger render={<Button onClick={openCreate} />}>
-              添加端点
-            </DialogTrigger>
+      <h1 className="sr-only">端点管理</h1>
+      <div className="flex items-center justify-end">
+        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <DialogTrigger render={<Button onClick={openCreate} />}>
+            添加端点
+          </DialogTrigger>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>{editingId ? "编辑端点" : "添加端点"}</DialogTitle>
@@ -435,9 +431,8 @@ export default function EndpointsPage() {
               </Button>
             </div>
           </DialogContent>
-          </Dialog>
-        }
-      />
+        </Dialog>
+      </div>
       <Dialog open={Boolean(authorizationEndpoint)} onOpenChange={(open) => !open && setAuthorizationEndpoint(null)}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
