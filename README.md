@@ -79,9 +79,10 @@ cp deploy/deploy.local.env.example deploy/deploy.local.env  # 填写服务器与
 npm run deploy                                              # = bash deploy/push.sh
 ```
 
-- 配置了 `REGISTRY_*` 时：本地构建镜像 → 增量推送到镜像仓库 → 服务器拉取并重建容器；
+- 配置了 `REGISTRY_*` 时：本地构建镜像 → 增量推送到镜像仓库 → 服务器拉取；
 - 未配置 `REGISTRY_*` 时：回退到 `docker save` + `scp` 全量上传；
-- 自动同步 `SENSENOVA_ACCOUNTS_JSON` 到服务器 `.env`，重建容器后做健康验证。
+- **零停机蓝绿切换**（`deploy/remote-switch.sh`）：两个容器槽位 `sensenova-proxy` / `sensenova-proxy-b` 交替使用（宿主端口 3001 / 3002）。先启动新槽位并做健康检查，再修改 Caddyfile 上游并 `caddy reload`，旧槽位继续保留（默认 300s，可用 `DRAIN_TIMEOUT` 调整）让在途请求（含流式响应）自然结束后再后台清理；任一步失败都会回滚，旧容器全程不受影响；
+- 自动同步 `SENSENOVA_ACCOUNTS_JSON` 到服务器 `.env`，切换后通过公网入口做健康验证。
 
 ## 使用
 
